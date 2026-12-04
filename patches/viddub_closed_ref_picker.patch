@@ -1,0 +1,92 @@
+diff --git a/viddub/full_context/inference.py b/viddub/full_context/inference.py
+index d98dc40..0e63fe9 100644
+--- a/viddub/full_context/inference.py
++++ b/viddub/full_context/inference.py
+@@ -501,6 +501,7 @@ def dub_video(
+     harmonization_config=None,
+     composite_mask="box",
+     detail_preserve=0.0,
++    ref_override_frame=None,
+ ):
+     """frames: uint8 [T,H,W,3] at 24 fps; audio: 16 kHz mono. Returns dubbed frames, same shape.
+     window_box: crop box and mask from each window's own landmarks (as in training) instead of the whole video.
+@@ -582,7 +583,27 @@ def dub_video(
+         lm = lm + pad
+     else:
+         pad, frames_p = 0, frames
+-    ref_idx = int(np.nanargmax(lm[:, LM_LIP_LOW, 1] - lm[:, LM_LIP_UP, 1]))
++    lip_gap = lm[:, LM_LIP_LOW, 1] - lm[:, LM_LIP_UP, 1]
++    if len(audio) == 0 or float(np.max(np.abs(audio))) < 1e-3:
++        # Prefer a continuously closed (3-frame rolling max) & sharp reference frame
++        lg = np.where(np.isfinite(lip_gap), lip_gap, 1e9)
++        if len(lg) >= 3:
++            roll3 = np.maximum.reduce([
++                np.pad(lg, (1, 0), mode="edge")[:-1],
++                lg,
++                np.pad(lg, (0, 1), mode="edge")[1:],
++            ])
++            best_v = float(np.min(roll3))
++            cands = np.where(roll3 <= best_v + 1.5)[0]
++            if len(cands) > 1:
++                sh = [float(cv2.Laplacian(cv2.cvtColor(frames_p[int(c)], cv2.COLOR_RGB2GRAY), cv2.CV_64F).var()) for c in cands]
++                ref_idx = int(cands[int(np.argmax(sh))])
++            else:
++                ref_idx = int(np.argmin(roll3))
++        else:
++            ref_idx = int(np.nanargmin(lip_gap))
++    else:
++        ref_idx = int(np.nanargmax(lip_gap))
+ 
+     def region(lm_w):
+         box = crop_box(lm_w, H + 2 * pad, W + 2 * pad)
+@@ -667,7 +688,12 @@ def dub_video(
+                 if mouth_excl_masks is not None:
+                     window_mouth_excl = mouth_excl_masks[start:start + NUM_FRAMES]
+             if window_has_face:
+-                clip = {"frames": crops, "mask": mask > 127, "ref": crop(frames_p[ref_idx], ref_box), "prompt": prompt}
++                if ref_override_frame is not None:
++                    ref_src = np.pad(ref_override_frame, ((pad, pad), (pad, pad), (0, 0)), mode="edge") if pad > 1 else ref_override_frame
++                    ref_img_crop = crop(ref_src, ref_box)
++                else:
++                    ref_img_crop = crop(frames_p[ref_idx], ref_box)
++                clip = {"frames": crops, "mask": mask > 127, "ref": ref_img_crop, "prompt": prompt}
+                 sample_start = round(start / t_fps * SR)
+                 sample_count = round(NUM_FRAMES / t_fps * SR)
+                 a = audio[sample_start:sample_start + sample_count]
+@@ -906,6 +932,7 @@ def dub_video_stream(
+     harmonization_config=None,
+     composite_mask="box",
+     detail_preserve=0.0,
++    ref_override_frame=None,
+ ):
+     """Bounded-RAM streaming equivalent of ``dub_video`` for long videos."""
+     pipe, whisper, adapter, zero_latents = models
+@@ -975,7 +1002,27 @@ def dub_video_stream(
+         lm = lm + pad
+     else:
+         pad = 0
+-    ref_idx = int(np.nanargmax(lm[:, LM_LIP_LOW, 1] - lm[:, LM_LIP_UP, 1]))
++    lip_gap = lm[:, LM_LIP_LOW, 1] - lm[:, LM_LIP_UP, 1]
++    if len(audio) == 0 or float(np.max(np.abs(audio))) < 1e-3:
++        # Prefer a continuously closed (3-frame rolling max) & sharp reference frame
++        lg = np.where(np.isfinite(lip_gap), lip_gap, 1e9)
++        if len(lg) >= 3:
++            roll3 = np.maximum.reduce([
++                np.pad(lg, (1, 0), mode="edge")[:-1],
++                lg,
++                np.pad(lg, (0, 1), mode="edge")[1:],
++            ])
++            best_v = float(np.min(roll3))
++            cands = np.where(roll3 <= best_v + 1.5)[0]
++            if len(cands) > 1:
++                sh = [float(cv2.Laplacian(cv2.cvtColor(frame_source.get_frame(int(c)), cv2.COLOR_RGB2GRAY), cv2.CV_64F).var()) for c in cands]
++                ref_idx = int(cands[int(np.argmax(sh))])
++            else:
++                ref_idx = int(np.argmin(roll3))
++        else:
++            ref_idx = int(np.nanargmin(lip_gap))
++    else:
++        ref_idx = int(np.nanargmax(lip_gap))
+     ref_raw = frame_source.get_frame(ref_idx)
+     ref_padded = (
+         np.pad(ref_raw, ((pad, pad), (pad, pad), (0, 0)), mode="edge")

@@ -1,0 +1,221 @@
+#!/usr/bin/env python3
+"""Incremental persistent mesh_v6 (mesh_v5 + SMIRK mouth transfer) worker for /ssd_data/ghy/refiner_synth_v2/.
+
+Strictly reuses the exact extract_mesh_v5.py + mouth_transfer.py pipeline on gt.mp4 only:
+  1. extract_mesh_v5.process(gt.mp4, ..., out_npz=mesh_v5.npz) (loads DWPose once)
+  2. mouth_transfer.transfer() with persistent SMIRK instance -> mesh_v6.npz + mesh_v6.mp4
+  3. Atomic rename so partial files are never left behind; sleeps 10s when caught up.
+"""
+import argparse
+import os
+import subprocess
+import sys
+import time
+import traceback
+import zlib
+from pathlib import Path
+
+os.environ.setdefault("OMP_NUM_THREADS", "4")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+os.environ.setdefault("MKL_NUM_THREADS", "1")
+
+sys.path.insert(0, str(Path(os.environ.get("MESH_ROOT", "./mesh_pipeline")).resolve()))
+import numpy as np
+import torch
+torch.backends.cudnn.enabled = False
+import onnxruntime as ort
+import extract_mesh_v5 as v5  # noqa: E402
+import mouth_transfer as mt   # noqa: E402
+
+# Force ONNXRuntime (DWPose + 3DDFA) onto CPUExecutionProvider so it never conflicts with
+# PyTorch CUDA 13 / cuDNN used by SMIRK; SMIRK still runs on GPU CUDA.
+_ORIG_ORT_SESSION = ort.InferenceSession
+
+
+class _CpuOrtSession(_ORIG_ORT_SESSION):
+    def __init__(self, path_or_bytes, sess_options=None, providers=None, **kwargs):
+        if sess_options is None:
+            sess_options = ort.SessionOptions()
+        sess_options.intra_op_num_threads = 4
+        sess_options.inter_op_num_threads = 1
+        super().__init__(path_or_bytes, sess_options=sess_options, providers=["CPUExecutionProvider"])
+
+
+ort.InferenceSession = _CpuOrtSession
+
+CAT_DIRS = [
+    "01_表情退化",
+    "02_说话改说不同的话",
+    "03_沉默改说话",
+    "04_说话改沉默",
+    "05_微笑改说话",
+    "06_微笑改沉默",
+    "07_口型时间错位",
+]
+TOTAL_TARGET = 34578
+
+
+def extract_v6_one(sample_dir: Path, det, pose, sm):
+    gt_mp4 = sample_dir / "gt.mp4"
+    v5_npz = sample_dir / "mesh_v5.npz"
+    v6_npz = sample_dir / "mesh_v6.npz"
+    v6_mp4 = sample_dir / "mesh_v6.mp4"
+
+    # Step 1: mesh_v5 (skip unused mesh_v5.mp4 encode)
+    if not v5_npz.exists():
+        tmp_v5 = sample_dir / "mesh_v5.tmp.npz"
+        v5.process(str(gt_mp4), None, None, str(tmp_v5), None, 0, det, pose)
+        os.replace(tmp_v5, v5_npz)
+
+    # Step 2: SMIRK mouth transfer -> mesh_v6.npz + mesh_v6.mp4 (exact mouth_transfer.py logic)
+    frames = v5.read_frames(str(gt_mp4))
+    T = len(frames)
+    H, W = frames[0].shape[:2]
+    m = np.load(str(v5_npz))
+    P, V = m["pts"].astype(np.float64), m["valid"]
+
+    people = [t for t in range(len(P)) if V[t].any()]
+    # Strict single-face & anti-occlusion gate (verified on occluded 03_pai_07023_a3 which produced 2 overlapping meshes)
+    if len(people) != 1:
+        raise RuntimeError(f"MESH_REJECT_MULTIFACE people={len(people)} valid_shape={V.shape}")
+    valid_ratio = float(V[people[0]].mean())
+    if valid_ratio < 0.98:
+        raise RuntimeError(f"MESH_REJECT_OCCLUDED valid_ratio={valid_ratio:.3f} < 0.98")
+    VV = []
+    for t in people:
+        idx = np.where(V[t])[0]
+        L = P[t, :, :, :2].copy()
+        for j in range(T):
+            if not V[t, j]:
+                L[j] = P[t, idx[np.argmin(np.abs(idx - j))], :, :2]
+        VV.append(sm.run(frames, L)["verts"])
+    SV = np.stack(VV) if VV else np.zeros((0, T, 5023, 3), dtype=np.float32)
+
+    out = P.copy()
+    for k, t in enumerate(people):
+        out[t], _ = mt.transfer(P[t], V[t], SV[k])
+
+    tmp_v6_mp4 = sample_dir / "mesh_v6.tmp.mp4"
+    enc = subprocess.Popen(
+        [
+            "ffmpeg", "-y", "-loglevel", "error",
+            "-f", "rawvideo", "-pix_fmt", "bgr24",
+            "-s", f"{W}x{H}", "-r", "24", "-i", "-",
+            "-c:v", "libx264", "-preset", "veryfast",
+            "-pix_fmt", "yuv420p", "-crf", "18", "-movflags", "+faststart",
+            str(tmp_v6_mp4),
+        ],
+        stdin=subprocess.PIPE,
+    )
+    blank = np.zeros_like(frames[0])
+    for i in range(T):
+        faces = [out[t, i, :, :2] for t in range(len(out)) if V[t, i]]
+        c = v5.draw_faces(blank.copy(), faces) if faces else blank
+        enc.stdin.write(c.tobytes())
+    enc.stdin.close()
+    rc = enc.wait()
+    if rc != 0:
+        raise RuntimeError(f"ffmpeg mesh_v6 encode failed rc={rc}")
+
+    tmp_v6_npz = sample_dir / "mesh_v6.tmp.npz"
+    np.savez(
+        str(tmp_v6_npz),
+        pts=out.astype(np.float32),
+        valid=V,
+        fps=24.0,
+        frame_size=np.array([W, H]),
+    )
+    os.replace(tmp_v6_mp4, v6_mp4)
+    os.replace(tmp_v6_npz, v6_npz)
+
+
+def scan_pending(out_root: Path, shard_id: int, num_shards: int):
+    pending = []
+    total_done_v6 = 0
+    for cat in CAT_DIRS:
+        cdir = out_root / cat
+        if not cdir.exists():
+            continue
+        with os.scandir(cdir) as it:
+            for entry in it:
+                if not entry.is_dir():
+                    continue
+                p = Path(entry.path)
+                if (p / "mesh_v6.npz").exists() and (p / "mesh_v6.mp4").exists():
+                    total_done_v6 += 1
+                    continue
+                if (p / "mesh_rejected.txt").exists():
+                    continue
+                if not (p / "meta.json").exists():
+                    continue
+                if (zlib.crc32(entry.name.encode("utf-8")) % num_shards) == shard_id:
+                    pending.append(p)
+    pending.sort()
+    return pending, total_done_v6
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out-root", default=os.environ.get("OUT_ROOT", "./refiner_synth_v2_out"))
+    ap.add_argument("--shard-id", type=int, default=0)
+    ap.add_argument("--num-shards", type=int, default=2)
+    args = ap.parse_args()
+
+    out_root = Path(args.out_root)
+    err_fp = open(out_root / f"errors_mesh_s{args.shard_id}.log", "a", encoding="utf-8")
+
+    print(
+        f"[mesh_v6 s{args.shard_id}/{args.num_shards}] loading DWPose + SMIRK on GPU={os.environ.get('CUDA_VISIBLE_DEVICES', '?')}...",
+        flush=True,
+    )
+    t0 = time.time()
+    det, pose = v5.make_dwpose(0)
+    sm = mt._smirk()
+    print(f"[mesh_v6 s{args.shard_id}] models loaded in {time.time() - t0:.1f}s", flush=True)
+
+    done = failed = 0
+    t_run = time.time()
+    try:
+        while True:
+            pending, total_done_v6 = scan_pending(out_root, args.shard_id, args.num_shards)
+            if not pending:
+                if total_done_v6 >= TOTAL_TARGET:
+                    print(f"[mesh_v6 s{args.shard_id}] ALL {total_done_v6}/{TOTAL_TARGET} DONE!", flush=True)
+                    break
+                time.sleep(10)
+                continue
+            for sample_dir in pending:
+                ts = time.time()
+                try:
+                    extract_v6_one(sample_dir, det, pose, sm)
+                    done += 1
+                    if done <= 3 or done % 20 == 0:
+                        rate = done / max(1e-3, (time.time() - t_run) / 3600.0)
+                        print(
+                            f"[mesh_v6 s{args.shard_id}] done={done} fail={failed} "
+                            f"last={sample_dir.name} ({time.time() - ts:.1f}s) rate={rate:.1f}/hr",
+                            flush=True,
+                        )
+                except Exception as e:
+                    failed += 1
+                    err_str = str(e)
+                    err_fp.write(f"[{time.strftime('%H:%M:%S')}] FAIL {sample_dir}: {err_str}\n{traceback.format_exc()}\n")
+                    err_fp.flush()
+                    if "MESH_REJECT_" in err_str:
+                        (sample_dir / "mesh_rejected.txt").write_text(err_str + "\n", encoding="utf-8")
+                        mp = sample_dir / "meta.json"
+                        if mp.exists():
+                            try:
+                                import json as _json
+                                stk = Path(_json.loads(mp.read_text(encoding="utf-8")).get("stacked_mp4", ""))
+                                if stk.exists():
+                                    stk.unlink(missing_ok=True)
+                            except Exception:
+                                pass
+                    print(f"[mesh_v6 s{args.shard_id}] FAIL {sample_dir.name}: {err_str}", flush=True)
+    finally:
+        err_fp.close()
+
+
+if __name__ == "__main__":
+    main()

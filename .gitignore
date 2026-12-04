@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+*.pyo
+*.log
+*.tmp
+.DS_Store
+refiner_synth_v2_out/
+_hf_download/
+*.tar
+*.mp4
+*.wav
+*.npz
+*.pt
