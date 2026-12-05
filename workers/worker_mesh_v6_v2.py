@@ -19,7 +19,7 @@ os.environ.setdefault("OMP_NUM_THREADS", "4")
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 os.environ.setdefault("MKL_NUM_THREADS", "1")
 
-sys.path.insert(0, str(Path(os.environ.get("MESH_ROOT", "./mesh_pipeline")).resolve()))
+sys.path.insert(0, str(Path(os.environ.get("MESH_ROOT", str(Path(__file__).resolve().parent.parent / "mesh_pipeline"))).resolve()))
 import numpy as np
 import torch
 torch.backends.cudnn.enabled = False
@@ -159,6 +159,7 @@ def main():
     ap.add_argument("--out-root", default=os.environ.get("OUT_ROOT", "./refiner_synth_v2_out"))
     ap.add_argument("--shard-id", type=int, default=0)
     ap.add_argument("--num-shards", type=int, default=2)
+    ap.add_argument("--once", action="store_true", help="Exit after draining currently pending samples (for smoke tests)")
     args = ap.parse_args()
 
     out_root = Path(args.out_root)
@@ -179,8 +180,8 @@ def main():
         while True:
             pending, total_done_v6 = scan_pending(out_root, args.shard_id, args.num_shards)
             if not pending:
-                if total_done_v6 >= TOTAL_TARGET:
-                    print(f"[mesh_v6 s{args.shard_id}] ALL {total_done_v6}/{TOTAL_TARGET} DONE!", flush=True)
+                if args.once or total_done_v6 >= TOTAL_TARGET:
+                    print(f"[mesh_v6 s{args.shard_id}] DONE ({total_done_v6}/{TOTAL_TARGET})", flush=True)
                     break
                 time.sleep(10)
                 continue
