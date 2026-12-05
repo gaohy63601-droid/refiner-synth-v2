@@ -44,6 +44,7 @@ def main():
                     if (d / "mesh_v6.npz").exists() and (d / "mesh_v6.mp4").exists():
                         n_v6 += 1
                         if args.export_manifest:
+                            stk = json.loads((d / "meta.json").read_text(encoding="utf-8")).get("stacked_mp4", "")
                             verified_records.append({
                                 "sample_id": d.name,
                                 "category": cat,
@@ -53,6 +54,7 @@ def main():
                                 "audio_wav": str(d / "audio.wav"),
                                 "mesh_v6_npz": str(d / "mesh_v6.npz"),
                                 "mesh_v6_mp4": str(d / "mesh_v6.mp4"),
+                                "stacked_mp4": stk,
                             })
         gap = max(0, target - n_v6)
         total_meta += n_meta
