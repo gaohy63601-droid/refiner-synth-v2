@@ -84,11 +84,16 @@ bash scripts/run_cluster.sh
 - 所有 worker 均原子提交 `meta.json`，中断后直接重跑 `bash scripts/run_cluster.sh` 即可无缝续跑，达标后自动停机。
 - 查看实时进度：`tail -f "$OUT_ROOT/speed_per_500.log"` 或 `tmux attach -t refiner_synth`。
 
-### Step 6：全量配额验收与导出 Manifest
+### Step 6：全量配额验收、缺口补跑与导出 Manifest
 
 ```bash
 python3 scripts/verify_quotas.py --out-root "$OUT_ROOT" --export-manifest
 ```
+
+**若 `verify_quotas.py` 显示任意类 `Gap > 0`（或 `MeshV6 < Meta`）如何处理**：
+1. **`MeshV6 < Meta`**：说明 `mesh_v6` 还在滞后提取中，等待 `tmux` 中的 `mesh_*` 跑完即可。
+2. **所有 `mesh_*` 均已空闲但某类 `Gap > 0`**（因 `mesh_v6` 拦截了少量异常样本导致净有效数略少于目标）：**不要删除带 `mesh_rejected.txt` 的目录**，直接重新运行一次 `bash scripts/run_cluster.sh` 即可断点补跑——worker 会永久跳过已有 `meta.json` / `mesh_rejected.txt` 的样本，自动从 plan 中往后取新 GT 补齐缺口，直到 7 类全部 `Gap == 0`。
+3. **全部 `Gap == 0` 达标后**：以 `verify_quotas.py --export-manifest` 导出的清单作为最终有效训练集；被拦截的目录（含 `mesh_rejected.txt`）不包含在清单中，如需释放空间可统一清理带 `mesh_rejected.txt` 的目录及其对应 `all_stacked/` 预览。
 
 **最终交付标准**（同时存在 `meta.json` + `mesh_v6.npz` + `mesh_v6.mp4` + `all_stacked/` 预览且无 `mesh_rejected.txt`）：
 - `01_表情退化` = **5,300**
