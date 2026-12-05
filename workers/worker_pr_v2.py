@@ -178,11 +178,12 @@ def build_stack_labels(item):
     elif cat == "07_口型时间错位":
         sh = int(drv["shift_frames"])
         bot_prefix = f"07_TIMESHIFT | shift={sh:+d}f"
-        cn_tag = f"口型错位{sh:+d}f"
+        cn_tag = f"错位{sh:+d}f"
     else:
         bot_prefix = cat
         cn_tag = cat
-    stack_name = f"stack_{file_id}_{cn_tag}.mp4"
+    short_id = file_id.replace("qwen35_talking_", "")
+    stack_name = f"{cat[:2]}_{cn_tag}_{short_id}.mp4"
     return top_prefix, bot_prefix, stack_name
 
 

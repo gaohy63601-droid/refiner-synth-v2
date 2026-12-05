@@ -175,7 +175,7 @@ def build_stack_labels(item):
     drv = item["driving"]
     if cat == "02_说话改说不同的话":
         bot_prefix = f"02_SPEAK_DIFF | drv={drv['drv_id'][-6:]}"
-        cn_tag = "说话改说不同的话"
+        cn_tag = "说话改不同"
     elif cat == "03_沉默改说话":
         bot_prefix = f"03_SILENT2SPEAK | drv={drv['drv_id'][-6:]}"
         cn_tag = "沉默改说话"
@@ -188,7 +188,8 @@ def build_stack_labels(item):
     else:
         bot_prefix = cat
         cn_tag = cat
-    stack_name = f"stack_{file_id}_{cn_tag}.mp4"
+    short_id = file_id.replace("qwen35_talking_", "")
+    stack_name = f"{cat[:2]}_{cn_tag}_{short_id}.mp4"
     return top_prefix, bot_prefix, stack_name
 
 
