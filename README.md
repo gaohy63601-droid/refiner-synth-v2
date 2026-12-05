@@ -1,88 +1,113 @@
-# Refiner Synth v2 — Cluster Production Package
+# Refiner Synth v2 — 全 7 类合成数据一键复现与多卡生产包
 
-用于多卡集群批量生成 Refiner 训练所需的 7 类面部退化合成数据（512x512, 24fps, 107 帧, 真实音频 + `mesh_v6`）。
+本仓库用于从 0 开始一键搭建环境、拉取 HuggingFace 公开输入数据、跑通 7/7 冒烟验收，并在多卡集群上批量生产 **34,578 条净有效** Refiner 训练样本（512x512, 24fps, 107 帧, 100% 真实音频, 含 `mesh_v6.npz` + `mesh_v6.mp4` + `all_stacked/` 对比预览）。
 
-详细配额、门控规则及 Phase 1 / Phase 2 清单见 [TODO.md](./TODO.md)。
+- **代码仓库（Public）**：`https://github.com/gaohy63601-droid/refiner-synth-v2`
+- **输入数据仓库（Public，无需 HF_TOKEN）**：`https://huggingface.co/datasets/ghyggg/refiner-synth-v2-inputs`（50 个文件，约 123.4 GB，包含全 7 类已清洗 GT 源、驱动源、5 份 `plans/*.jsonl` 及 `mesh_v6` 权重）
+- **配额与门控细则**：见 [TODO.md](./TODO.md)
 
-## 目录结构
+---
 
-```text
-.
-├── README.md
-├── TODO.md                             # 全量配额表、质量门控与集群执行清单
-├── patches/
-│   └── viddub_closed_ref_picker.patch  # VidDub 04 连续3帧闭嘴+最清晰参考帧补丁（必须应用）
-├── workers/
-│   ├── worker_viddub_v2.py             # 02 / 03 / 04 / 05 生成与门控（支持断点续跑、自动按配额停机）
-│   ├── worker_pr_v2.py                 # 01 / 06 / 07 生成与防糊门控（支持断点续跑、自动按配额停机）
-│   ├── worker_mesh_v6_v2.py            # GT mesh_v6 提取 + 单人脸/防遮挡硬门控
-│   └── track_every_100.py              # 每 500 条进度与耗时监控
-└── scripts/
-    ├── download_and_unpack.py          # 从 HF 并行拉取并解压 tar 分片到 DATA_ROOT
-    ├── run_cluster.sh                  # 自动检测多卡并拉起 tmux 生产集群
-    └── verify_quotas.py                # 按 meta.json + mesh_v6.npz 核对净有效数量并导出 manifest
-```
+## 给 Codex / 集群操作员的一键执行步骤（从 0 到 34,578）
 
-## 快速开始（Phase 1: 01 / 02 / 04 / 07）
-
-### 1. 应用 VidDub 补丁（仅一次）
+### Step 0：准备目录与环境变量
 
 ```bash
-git -C "$VIDDUB_ROOT" apply "$(pwd)/patches/viddub_closed_ref_picker.patch"
+export WORK_ROOT=/data/refiner_work          # 至少预留 500 GB 可用磁盘
+export REPO_DIR="$WORK_ROOT/refiner-synth-v2"
+export DEPS_DIR="$WORK_ROOT/third_party"     # 存放 VidDub / PerformRecast 源码与权重
+export DATA_ROOT="$WORK_ROOT/inputs"         # HF 解包后的全 7 类输入数据
+export OUT_ROOT="$WORK_ROOT/refiner_synth_v2_out"
+mkdir -p "$WORK_ROOT" "$DEPS_DIR" "$DATA_ROOT" "$OUT_ROOT"
 ```
 
-该补丁仅修改 `viddub/full_context/inference.py`：在静音音频输入时，将参考帧选择从单帧 `nanargmin` 升级为“连续 3 帧滚动最大开口最小 + 清晰度最高”的闭嘴参考帧。
-
-### 2. 下载并解压 HF 输入数据
+### Step 1：克隆本仓库
 
 ```bash
-export HF_TOKEN="<your_hf_token>"
+git clone https://github.com/gaohy63601-droid/refiner-synth-v2.git "$REPO_DIR"
+cd "$REPO_DIR"
+```
+
+### Step 2：一键安装依赖、打补丁并拉取基础模型权重
+
+```bash
+bash scripts/setup_all.sh --deps-dir "$DEPS_DIR"
+```
+
+该脚本会自动完成：
+1. 克隆 `VidDub` 并应用 `patches/viddub_closed_ref_picker.patch`（`04` 连续 3 帧闭嘴最清晰参考帧补丁，必须应用）；
+2. 克隆 `PerformRecast` 并准备 `pretrained_weights/`（含 `insightface/models/buffalo_l`）；
+3. 安装生成环境与 `mesh_v6` 依赖（`torch`、`diffusers`、`onnxruntime-gpu`、`mediapipe`、`opencv-python`、`ffmpeg`、`huggingface_hub` 等）。
+
+> 若集群已有现成 Python 环境，只需设置 `PYTHON_GEN`、`PYTHON_MESH`、`VIDDUB_ROOT`、`PR_ROOT` 指向对应路径，并确保已执行：
+> `git -C "$VIDDUB_ROOT" apply "$REPO_DIR/patches/viddub_closed_ref_picker.patch"`
+
+### Step 3：从 HuggingFace 一键下载并解压全 7 类输入与 `mesh_v6` 权重
+
+```bash
 python3 scripts/download_and_unpack.py \
   --repo-id ghyggg/refiner-synth-v2-inputs \
-  --data-root /data/refiner_inputs \
+  --data-root "$DATA_ROOT" \
   --workers 8
 ```
 
-解压后目录结构：
-- `/data/refiner_inputs/plans/plan_01_07.jsonl`
-- `/data/refiner_inputs/plans/plan_02.jsonl`
-- `/data/refiner_inputs/plans/plan_04.jsonl`
-- `/data/refiner_inputs/viddub_videos/...`
-- `/data/refiner_inputs/vividhead_04/...`
+脚本会自动完成：
+1. 拉取全部 50 个文件并并行解包 43 个 `.tar` 分片到 `$DATA_ROOT/`（`viddub_videos/`、`vividhead_04/`、`seamless_gt/`、`mesh_pipeline_weights/`）；
+2. 复制全部 5 份计划到 `$DATA_ROOT/plans/`（`plan_01_07.jsonl`、`plan_02.jsonl`、`plan_03_05.jsonl`、`plan_04.jsonl`、`plan_06.jsonl`）及 `drv_calm_00680.mp4` 到 `$DATA_ROOT/expr_drivers/`；
+3. 自动软链 `$REPO_DIR/mesh_pipeline/weights -> $DATA_ROOT/mesh_pipeline_weights`。
 
-### 3. 一键拉起多卡批量生产
+**验收检查**：确认 `$DATA_ROOT/plans/` 下 5 个 `.jsonl` 齐全、`$REPO_DIR/mesh_pipeline/weights/tris.npy` 存在。
+
+### Step 4：运行 7/7 端到端冒烟自检（每类生成 1 条 + 门控 + `mesh_v6`）
 
 ```bash
-export DATA_ROOT=/data/refiner_inputs
-export OUT_ROOT=/data/refiner_synth_v2_out
-export VIDDUB_ROOT=/path/to/VidDub
-export PR_ROOT=/path/to/PerformRecast
-export MESH_ROOT=/path/to/mesh_pipeline
-export PYTHON_GEN=/path/to/viddub_pr_env/bin/python
-export PYTHON_MESH=/path/to/mesh_env/bin/python
-export VIDDUB_PER_GPU=2   # 80GB 卡填 2，24~48GB 卡填 1
+export VIDDUB_ROOT="$DEPS_DIR/VidDub"
+export PR_ROOT="$DEPS_DIR/PerformRecast"
+export MESH_ROOT="$REPO_DIR/mesh_pipeline"
+export PYTHON_GEN="$(which python3)"
+export PYTHON_MESH="$(which python3)"
+export GPU_ID=0
 
+bash scripts/smoke_test.sh
+```
+
+**验收标准**：退出码为 0，末尾 `verify_quotas.py` 表格中 **7 类均出现 `Meta >= 1` 且 `MeshV6 >= 1`**，无任何报错。
+
+### Step 5：一键启动多卡全量生产（支持断点续跑）
+
+```bash
+export VIDDUB_PER_GPU=2   # 80GB 卡填 2（MediaPipe EGL 限制严禁超过 2）；24-48GB 卡填 1
 bash scripts/run_cluster.sh
 ```
 
-所有 worker 均为原子提交（先写 `gt.mp4` / `degraded.mp4` / `audio.wav`，最后原子重命名 `meta.json`），中断后直接重新运行 `run_cluster.sh` 即可断点续跑。
+- 自动检测全部可用 GPU，在 `tmux` 会话 `refiner_synth` 中并行拉起 `01/07`、`02`、`03/05`、`04`、`06` 生成 worker + `mesh_v6` worker + 速度监控。
+- 所有 worker 均原子提交 `meta.json`，中断后直接重跑 `bash scripts/run_cluster.sh` 即可无缝续跑，达标后自动停机。
+- 查看实时进度：`tail -f "$OUT_ROOT/speed_per_500.log"` 或 `tmux attach -t refiner_synth`。
 
-### 4. 监控与验收
+### Step 6：全量配额验收与导出 Manifest
 
 ```bash
-# 查看每 500 条实时耗时
-tail -f "$OUT_ROOT/speed_per_500.log"
-
-# 核对最终净有效数（以同时完成 meta.json + mesh_v6.npz 且未被 mesh_rejected 为准）
 python3 scripts/verify_quotas.py --out-root "$OUT_ROOT" --export-manifest
 ```
 
-## 单条输出格式
+**最终交付标准**（同时存在 `meta.json` + `mesh_v6.npz` + `mesh_v6.mp4` + `all_stacked/` 预览且无 `mesh_rejected.txt`）：
+- `01_表情退化` = **5,300**
+- `02_说话改说不同的话` = **7,358**
+- `03_沉默改说话` = **4,500**
+- `04_说话改沉默` = **5,270**
+- `05_微笑改说话` = **4,500**
+- `06_微笑改沉默` = **4,500**
+- `07_口型时间错位` = **3,150**
+- **合计 = 34,578**
 
-每个有效样本目录 `$OUT_ROOT/<category>/<sample_id>/` 包含：
+---
+
+## 单条输出目录结构
+
+每条有效样本位于 `$OUT_ROOT/<category>/<sample_id>/`：
 - `gt.mp4`：512x512 @ 24fps, 107 帧, 16kHz 真实音频
-- `degraded.mp4`：对应退化视频（与 GT 帧对齐）
+- `degraded.mp4`：对应退化视频（与 GT 逐帧对齐）
 - `audio.wav`：16kHz mono 真实音频
-- `meta.json`：完整元信息与门控指标
-- `mesh_v6.npz` / `mesh_v6.mp4`：GT 人脸 mesh_v6 特征与可视化
-- `$OUT_ROOT/all_stacked/*.mp4`：512x1024 上下拼接人工抽检预览
+- `meta.json`：完整元信息、质检门控指标与 `stacked_mp4` 路径
+- `mesh_v6.npz` / `mesh_v6.mp4`：GT 人脸 3D `mesh_v6` 特征与可视化
+- `$OUT_ROOT/all_stacked/*.mp4`：512x1024 上下拼接人工抽检预览（与 `meta.json` 严格一对一绑定）
