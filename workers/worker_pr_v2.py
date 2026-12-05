@@ -169,7 +169,7 @@ def build_stack_labels(item):
     cat = item["category"]
     drv = item["driving"]
     if cat == "01_表情退化":
-        cn_tag = drv.get("cn_tag", "表情退化")
+        cn_tag = "表情退化"
         en_tag = drv.get("en_tag", "01_PR_EXPR")
         bot_prefix = f"{en_tag}"
     elif cat == "06_微笑改沉默":
