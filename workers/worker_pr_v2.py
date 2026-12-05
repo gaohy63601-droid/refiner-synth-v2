@@ -429,23 +429,40 @@ FALLBACK_CALM_DRV = Path(os.environ.get("FALLBACK_CALM_DRV", "./expr_drivers/drv
 
 
 def measure_face_sharp(src_rgb, deg_rgb, sample_indices=None):
-    """Return (median_ratio, median_deg_sharp, median_gt_sharp) over sampled edited frames."""
+    """Return (median_ratio, median_deg_sharp, median_gt_sharp, min_face_ratio, min_mouth_patch_ratio)."""
     if not sample_indices:
-        sample_indices = (25, 53, 80)
-    ratios, gds, gss = [], [], []
+        sample_indices = (10, 28, 46, 64, 82, 105)
+    ratios, gds, gss, mouth_mins = [], [], [], []
     for idx in sample_indices:
         if idx >= len(src_rgb) or idx >= len(deg_rgb):
             continue
-        gs = cv2.cvtColor(src_rgb[idx], cv2.COLOR_RGB2GRAY)[140:420, 120:390]
-        gd = cv2.cvtColor(deg_rgb[idx], cv2.COLOR_RGB2GRAY)[140:420, 120:390]
+        gs_full = cv2.cvtColor(src_rgb[idx], cv2.COLOR_RGB2GRAY)
+        gd_full = cv2.cvtColor(deg_rgb[idx], cv2.COLOR_RGB2GRAY)
+        gs = gs_full[140:420, 120:390]
+        gd = gd_full[140:420, 120:390]
         vs = float(cv2.Laplacian(gs, cv2.CV_64F).var())
         vd = float(cv2.Laplacian(gd, cv2.CV_64F).var())
         ratios.append(vd / max(vs, 1.0))
         gds.append(vd)
         gss.append(vs)
+        sub_rs = []
+        for y1, y2 in ((310, 370), (360, 420)):
+            for x1, x2 in ((165, 255), (255, 345)):
+                m_vs = float(cv2.Laplacian(gs_full[y1:y2, x1:x2], cv2.CV_64F).var())
+                if m_vs >= 20.0:
+                    m_vd = float(cv2.Laplacian(gd_full[y1:y2, x1:x2], cv2.CV_64F).var())
+                    sub_rs.append(m_vd / m_vs)
+        if sub_rs:
+            mouth_mins.append(min(sub_rs))
     if not ratios:
-        return 1.0, 100.0, 100.0
-    return float(np.median(ratios)), float(np.median(gds)), float(np.median(gss))
+        return 1.0, 100.0, 100.0, 1.0, 1.0
+    return (
+        float(np.median(ratios)),
+        float(np.median(gds)),
+        float(np.median(gss)),
+        float(min(ratios)),
+        float(min(mouth_mins)) if mouth_mins else 1.0,
+    )
 
 
 CATEGORY_QUOTAS = {
@@ -505,8 +522,8 @@ def process_one(item, pipe: PerformRecastPipeline, tar_cache: TarCache, out_root
         sf.write(str(audio_wav), np.zeros(int(round(SR * DUR_SEC)), dtype=np.float32), SR)
     encode_rgb_with_audio(src_rgb, audio_wav, gt_mp4, crf=18)
 
-    # 1b. Full 107-frame evaluation indices (no VAD slicing; 06 uses pure non-speaking smile GT)
-    eval_indices = (25, 53, 80)
+    # 1b. Full 107-frame evaluation indices (6 evenly spaced frames incl. head & tail)
+    eval_indices = (10, 28, 46, 64, 82, 105)
 
     # 2. Run PerformRecast according to category
     drv = item["driving"]
@@ -526,22 +543,30 @@ def process_one(item, pipe: PerformRecastPipeline, tar_cache: TarCache, out_root
     else:
         raise ValueError(f"Unknown driving type: {drv['type']}")
 
-    # 2a. Automatic anti-blur sharpness gate:
-    #   - VidDub (AI-sharpened): ratio >= 0.48 and deg_sharp >= 35.0
-    #   - PAI-Actor (natural film grain/skin, lower raw 512x512 Laplacian): ratio >= 0.48
-    min_deg = 35.0 if item["source_dataset"] == "VidDub-Training-Data" else 2.0
-    sharp_ratio, deg_sharp, gt_sharp = measure_face_sharp(src_rgb, deg_rgb, sample_indices=eval_indices)
-    if (sharp_ratio < 0.48 or deg_sharp < min_deg) and item["category"] == "06_微笑改沉默" and FALLBACK_CALM_DRV.exists():
+    # 2a. Automatic anti-blur sharpness gate (full-face median + per-frame min + mouth sub-patch min):
+    #   - VidDub (AI-sharpened): ratio >= 0.48, min_face >= 0.40, mouth_patch_min >= 0.30, deg_sharp >= 35.0
+    #   - Seamless/PAI (natural film grain): ratio >= 0.48, min_face >= 0.40, deg_sharp >= 2.0
+    is_viddub = item["source_dataset"] == "VidDub-Training-Data"
+    min_deg = 35.0 if is_viddub else 2.0
+    sharp_ratio, deg_sharp, gt_sharp, min_face_ratio, mouth_patch_min = measure_face_sharp(
+        src_rgb, deg_rgb, sample_indices=eval_indices
+    )
+    bad_blur = (sharp_ratio < 0.48) or (min_face_ratio < 0.40) or (deg_sharp < min_deg) or (is_viddub and mouth_patch_min < 0.30)
+    if bad_blur and item["category"] == "06_微笑改沉默" and FALLBACK_CALM_DRV.exists():
         drv_rgb_fb = read_pai_rgb_107(FALLBACK_CALM_DRV, 0)
         deg_rgb_fb = run_pr_replacement(pipe, src_rgb, drv_rgb_fb)
-        fb_ratio, fb_deg, _ = measure_face_sharp(src_rgb, deg_rgb_fb, sample_indices=eval_indices)
+        fb_ratio, fb_deg, _, fb_min_face, fb_mouth_min = measure_face_sharp(src_rgb, deg_rgb_fb, sample_indices=eval_indices)
         if fb_ratio > sharp_ratio:
             deg_rgb = deg_rgb_fb
-            sharp_ratio, deg_sharp = fb_ratio, fb_deg
+            sharp_ratio, deg_sharp, min_face_ratio, mouth_patch_min = fb_ratio, fb_deg, fb_min_face, fb_mouth_min
+            bad_blur = (sharp_ratio < 0.48) or (min_face_ratio < 0.40) or (deg_sharp < min_deg)
             item = dict(item)
             item["driving"] = {"type": "fixed_512_mp4", "drv_path": str(FALLBACK_CALM_DRV), "inference_mode": 1, "fallback_from_blur": True}
-    if sharp_ratio < 0.48 or deg_sharp < min_deg:
-        raise RuntimeError(f"BLUR_REJECT ratio={sharp_ratio:.3f} deg={deg_sharp:.1f} gt={gt_sharp:.1f}")
+    if bad_blur:
+        raise RuntimeError(
+            f"BLUR_REJECT ratio={sharp_ratio:.3f} min_face={min_face_ratio:.3f} "
+            f"mouth_min={mouth_patch_min:.3f} deg={deg_sharp:.1f} gt={gt_sharp:.1f}"
+        )
 
     encode_rgb_with_audio(deg_rgb, audio_wav, deg_mp4, crf=18)
 
@@ -558,6 +583,8 @@ def process_one(item, pipe: PerformRecastPipeline, tar_cache: TarCache, out_root
     meta["fps"] = FPS
     meta["resolution"] = "512x512"
     meta["sharp_ratio"] = round(sharp_ratio, 3)
+    meta["min_face_ratio"] = round(min_face_ratio, 3)
+    meta["mouth_patch_min"] = round(mouth_patch_min, 3)
     meta["deg_sharp"] = round(deg_sharp, 1)
     meta["gt_mp4"] = str(gt_mp4)
     meta["degraded_mp4"] = str(deg_mp4)
