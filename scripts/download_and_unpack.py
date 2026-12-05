@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Download Phase 1 (01/02/04/07) plans and tar shards from HuggingFace and unpack into DATA_ROOT."""
+"""Download all 7 categories (01-07) plans, expr_drivers, weights, and tar shards from HuggingFace and unpack into DATA_ROOT."""
 import argparse
 import os
 import tarfile
@@ -46,15 +46,16 @@ def main():
         )
     )
 
-    # Copy plans directly into DATA_ROOT/plans
-    src_plans = local_dir / "plans"
-    if src_plans.exists():
-        dst_plans = data_root / "plans"
-        dst_plans.mkdir(parents=True, exist_ok=True)
-        for f in src_plans.iterdir():
-            if f.is_file():
-                (dst_plans / f.name).write_bytes(f.read_bytes())
-        print(f"Plans copied to {dst_plans}", flush=True)
+    # Copy plans and expr_drivers directly into DATA_ROOT
+    for sub in ("plans", "expr_drivers"):
+        src_sub = local_dir / sub
+        if src_sub.exists():
+            dst_sub = data_root / sub
+            dst_sub.mkdir(parents=True, exist_ok=True)
+            for f in src_sub.iterdir():
+                if f.is_file():
+                    (dst_sub / f.name).write_bytes(f.read_bytes())
+            print(f"Copied {sub}/ -> {dst_sub}", flush=True)
 
     # Unpack all tar shards in parallel
     tars = sorted(local_dir.rglob("*.tar"))
