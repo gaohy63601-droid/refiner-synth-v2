@@ -9,7 +9,7 @@
 | **Phase 1（本批已上传）** | `01_表情退化` | 5,300 | PerformRecast (`mode=1`) | VidDub 严格档 | 防糊门控 `sharp_ratio >= 0.48 & deg_sharp >= 35.0`；6 类非微笑高唤醒表情 | **可立即批量跑** |
 | **Phase 1（本批已上传）** | `02_说话改说不同的话` | 7,358 | VidDub 2-step (`contour`) | VidDub 严格档 | 16kHz 异人真实语音驱动 | **可立即批量跑** |
 | **Phase 1（本批已上传）** | `04_说话改沉默` | 5,270 | VidDub 2-step (`box` + 补丁) | VidDub 严格档 + VividHead（已预检） | **硬门控 `inner/outer max <= 0.10 & med <= 0.07`**（严禁放宽）；不得使用 VidDub 标准档 | **可立即批量跑** |
-| **Phase 1（本批已上传）** | `07_口型时间错位` | 3,150 | PerformRecast (3D 17pt 嘴部偏移) | VidDub 严格档 | 偏移分布锁定：`±2~5f (20%) / ±6~12f (40%) / ±13~15f (40%)`；防糊门控同 01 | **可立即批量跑** |
+| **Phase 1（本批已上传）** | `07_口型时间错位` | 3,150 | PerformRecast (3D 17pt 嘴部偏移) | VidDub 严格档 | 偏移分布锁定：`±4~5f (20%) / ±6~12f (40%) / ±13~15f (40%)`；防糊门控同 01 | **可立即批量跑** |
 | **Phase 2（待补传）** | `03_沉默改说话` | 4,500 | VidDub 2-step (`contour`) | Seamless Interaction (`VAD=0`) | 等本地 Seamless Interaction 600~800 分片下载完后切片并补传 HF | 等待下载 |
 | **Phase 2（待补传）** | `05_微笑改说话` | 4,500 | VidDub 2-step (`contour`) | Seamless Interaction (`VAD=0`, `val_p75>=0.42`) | 同上 | 等待下载 |
 | **Phase 2（待补传）** | `06_微笑改沉默` | 4,500 | PerformRecast (`mode=1`, `drv_calm_00680`) | Seamless Interaction（与 05 互斥） | 107f 整段，禁止 VAD 切片；自然画质门控 `sharp_ratio >= 0.48 & deg_sharp >= 2.0` | 等待下载 |
