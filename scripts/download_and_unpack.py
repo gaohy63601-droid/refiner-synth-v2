@@ -65,6 +65,14 @@ def main():
         for idx, fut in enumerate(as_completed(futs), 1):
             print(f"[{idx:03d}/{len(tars):03d}] {fut.result()}", flush=True)
 
+    # Link unpacked mesh_pipeline_weights into repo's mesh_pipeline/weights automatically
+    unpacked_mw = data_root / "mesh_pipeline_weights"
+    repo_mw = Path(__file__).resolve().parent.parent / "mesh_pipeline" / "weights"
+    if unpacked_mw.exists() and not repo_mw.exists():
+        repo_mw.parent.mkdir(parents=True, exist_ok=True)
+        repo_mw.symlink_to(unpacked_mw)
+        print(f"Linked {repo_mw} -> {unpacked_mw}", flush=True)
+
     print("ALL DATA READY in", data_root, flush=True)
 
 
