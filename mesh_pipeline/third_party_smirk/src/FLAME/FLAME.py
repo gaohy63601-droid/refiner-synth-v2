@@ -16,13 +16,13 @@
 import torch
 import torch.nn as nn
 import numpy as np
-np.bool = np.bool_
-np.int = np.int_
-np.float = np.float_
-np.complex = np.complex_
-np.object = np.object_
-np.unicode = np.unicode_
-np.str = np.str_
+np.bool = bool
+np.int = int
+np.float = float
+np.complex = complex
+np.object = object
+np.unicode = str
+np.str = str
 import pickle
 import torch.nn.functional as F
 

@@ -385,7 +385,7 @@ def process_one(item, runtime, tar_cache: TarCache, silence_wav: Path, out_root:
     if drv["type"] == "silence":
         drv_wav = silence_wav
     else:
-        extract_wav_16k(drv["drv_path"], tmp_drv_wav, dur_sec=4.60)
+        extract_wav_16k(_resolve_path(drv["drv_path"], data_root), tmp_drv_wav, dur_sec=4.60)
         drv_wav = tmp_drv_wav
 
     # 3. Run VidDub 2-step DMD windowed inference
