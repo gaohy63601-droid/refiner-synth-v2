@@ -38,19 +38,21 @@ def count_stacked():
                 continue
             total += 1
             name = entry.name
-            if "_表情退化.mp4" in name or ("改" in name and not any(x in name for x in ("说话改说不同的话", "沉默改说话", "说话改沉默", "微笑改说话", "微笑改沉默"))):
+            if len(name) >= 3 and name[:2] in ("01", "02", "03", "04", "05", "06", "07") and name[2] == "_":
+                cats[name[:2]] += 1
+            elif "_表情退化.mp4" in name or ("改" in name and not any(x in name for x in ("说话改说不同的话", "说话改不同", "沉默改说话", "说话改沉默", "微笑改说话", "微笑改沉默"))):
                 cats["01"] += 1
-            elif "_说话改说不同的话.mp4" in name:
+            elif "_说话改说不同的话.mp4" in name or "_说话改不同_" in name:
                 cats["02"] += 1
-            elif "_沉默改说话.mp4" in name:
+            elif "_沉默改说话" in name:
                 cats["03"] += 1
-            elif "_说话改沉默.mp4" in name:
+            elif "_说话改沉默" in name:
                 cats["04"] += 1
-            elif "_微笑改说话.mp4" in name:
+            elif "_微笑改说话" in name:
                 cats["05"] += 1
-            elif "_微笑改沉默.mp4" in name:
+            elif "_微笑改沉默" in name:
                 cats["06"] += 1
-            elif "_口型错位" in name:
+            elif "_口型错位" in name or "_错位" in name:
                 cats["07"] += 1
     return total, cats
 

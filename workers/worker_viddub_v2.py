@@ -440,7 +440,14 @@ def main():
     ap.add_argument("--out-root", default=os.environ.get("OUT_ROOT", "./refiner_synth_v2_out"))
     ap.add_argument("--shard-id", type=int, default=0)
     ap.add_argument("--num-shards", type=int, default=1)
+    ap.add_argument("--hold-vram-gb", type=float, default=0.0, help="Optional static VRAM buffer in GB")
     args = ap.parse_args()
+
+    _vram_hold_buf = None
+    if args.hold_vram_gb > 0:
+        import torch
+        _vram_hold_buf = torch.empty(int(args.hold_vram_gb * (1024**3) // 4), dtype=torch.float32, device="cuda")
+        print(f"[viddub s{args.shard_id}] holding {args.hold_vram_gb:.1f} GB VRAM buffer", flush=True)
 
     data_root = Path(args.data_root).resolve()
     out_root = Path(args.out_root).resolve()
