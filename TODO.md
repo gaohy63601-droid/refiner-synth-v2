@@ -10,7 +10,7 @@
 | `02_说话改说不同的话` | 7,358 | VidDub 2-step (`contour`) | VidDub 严格档 | 16kHz 异人真实语音驱动 | **已上传 HF，可一键跑** |
 | `03_沉默改说话` | 4,500 | VidDub 2-step (`contour`) | Seamless Interaction (`VAD=0`, Config 3a) | 已切好 512x512 107f 成品 GT，无需再切 | **已上传 HF，可一键跑** |
 | `04_说话改沉默` | 5,270 | VidDub 2-step (`box` + 3帧闭嘴补丁) | VividHead + VidDub 严格档（已预检） | **硬门控 `inner/outer max <= 0.10 & med <= 0.07`**（严禁放宽）；不得使用 VidDub 标准档 | **已上传 HF，可一键跑** |
-| `05_微笑改说话` | 4,500 | VidDub 2-step (`contour`) | Seamless Interaction (`VAD=0`, `val_p75>=0.42`) | 与 06 严格互斥，已切好成品 GT | **已上传 HF，可一键跑** |
+| `05_微笑改说话` | 4,500 | PerformRecast (`mode=1`, `INTER_LANCZOS4`) | Seamless Interaction (`VAD=0`, `val_p75>=0.42`) | 28 个视觉精选纯正脸无手遮挡说话驱动；与 06 严格互斥；6 帧防糊 `sharp_ratio >= 0.48 & min_face >= 0.40` | **已上传 HF，可一键跑** |
 | `06_微笑改沉默` | 4,500 | PerformRecast (`mode=1`, `drv_calm_00680`) | Seamless Interaction（与 05 互斥） | 107f 整段，禁止 VAD 切片；6 帧防糊 `sharp_ratio >= 0.48 & min_face >= 0.40 & deg_sharp >= 2.0` | **已上传 HF，可一键跑** |
 | `07_口型时间错位` | 3,150 | PerformRecast (3D 17pt 嘴部偏移) | VidDub 严格档 | 偏移分布锁定：`±4-5f (20%) / ±6-12f (40%) / ±13-15f (40%)`；防糊门控同 01 | **已上传 HF，可一键跑** |
 | **合计（全 7 类）** | **34,578** | — | — | 全部输入打包于 `ghyggg/refiner-synth-v2-inputs`（Public，约 123 GB） | **全量就绪** |
@@ -25,7 +25,7 @@
 - [ ] **2. 从 HuggingFace 拉取并解压全 7 类输入数据（Public 仓库，无需 token）**
   - 数据集仓库：`https://huggingface.co/datasets/ghyggg/refiner-synth-v2-inputs`
   - 运行 `python3 scripts/download_and_unpack.py --data-root "$DATA_ROOT" --workers 8`
-  - 确认 `$DATA_ROOT/plans/` 下存在全部 5 个 plan：`plan_01_07.jsonl`、`plan_02.jsonl`、`plan_03_05.jsonl`、`plan_04.jsonl`、`plan_06.jsonl`，以及 `$DATA_ROOT/expr_drivers/drv_calm_00680.mp4`
+  - 确认 `$DATA_ROOT/plans/` 下存在全部 6 个 plan：`plan_01_07.jsonl`、`plan_02.jsonl`、`plan_03.jsonl`、`plan_04.jsonl`、`plan_05.jsonl`、`plan_06.jsonl`，以及 `$DATA_ROOT/expr_drivers/drv_calm_00680.mp4`
 - [ ] **3. 运行 7/7 端到端冒烟自检（每类生成 1 条 + 过门控 + 提 `mesh_v6`）**
   - 运行 `bash scripts/smoke_test.sh`
   - 确认 7 类全部产出 `gt.mp4`、`degraded.mp4`、`audio.wav`、`meta.json`、`mesh_v6.npz`、`mesh_v6.mp4`

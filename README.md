@@ -53,10 +53,10 @@ python3 scripts/download_and_unpack.py \
 
 脚本会自动完成：
 1. 拉取全部 50 个文件并并行解包 43 个 `.tar` 分片到 `$DATA_ROOT/`（`viddub_videos/`、`vividhead_04/`、`seamless_gt/`、`mesh_pipeline_weights/`）；
-2. 复制全部 5 份计划到 `$DATA_ROOT/plans/`（`plan_01_07.jsonl`、`plan_02.jsonl`、`plan_03_05.jsonl`、`plan_04.jsonl`、`plan_06.jsonl`）及 `drv_calm_00680.mp4` 到 `$DATA_ROOT/expr_drivers/`；
+2. 复制全部 6 份计划到 `$DATA_ROOT/plans/`（`plan_01_07.jsonl`、`plan_02.jsonl`、`plan_03.jsonl`、`plan_04.jsonl`、`plan_05.jsonl`、`plan_06.jsonl`）及 `drv_calm_00680.mp4` 到 `$DATA_ROOT/expr_drivers/`；
 3. 自动软链 `$REPO_DIR/mesh_pipeline/weights -> $DATA_ROOT/mesh_pipeline_weights`。
 
-**验收检查**：确认 `$DATA_ROOT/plans/` 下 5 个 `.jsonl` 齐全、`$REPO_DIR/mesh_pipeline/weights/tris.npy` 存在。
+**验收检查**：确认 `$DATA_ROOT/plans/` 下 6 个 `.jsonl` 齐全、`$REPO_DIR/mesh_pipeline/weights/tris.npy` 存在。
 
 ### Step 4：运行 7/7 端到端冒烟自检（每类生成 1 条 + 门控 + `mesh_v6`）
 

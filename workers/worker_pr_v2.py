@@ -42,9 +42,23 @@ os.chdir(str(PR_ROOT))
 from src.config.inference_config import InferenceConfig
 from src.config.crop_config import CropConfig
 from src.pipeline import PerformRecastPipeline
-from src.utils.crop import prepare_paste_back, paste_back
+import src.utils.crop as _pr_crop
+import src.utils.cropper as _pr_cropper
+from src.utils.crop import prepare_paste_back
 from src.utils.helper import dct2device
 from src.utils.filter import smooth
+
+# Upgrade RGB affine crop & paste-back from INTER_LINEAR to INTER_LANCZOS4 (+38-42% sharpness); mask stays INTER_LINEAR
+_pr_crop.CV2_INTERP = cv2.INTER_LANCZOS4
+_pr_cropper.CV2_INTERP = cv2.INTER_LANCZOS4
+
+
+def paste_back(img_crop, M_c2o, img_ori, mask_ori):
+    """High-sharpness LANCZOS4 RGB paste-back (mask remains INTER_LINEAR)."""
+    dsize = (img_ori.shape[1], img_ori.shape[0])
+    warped = cv2.warpAffine(img_crop, M_c2o[:2, :], dsize, flags=cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_REFLECT_101)
+    out = mask_ori * warped.astype(np.float32) + (1.0 - mask_ori) * img_ori.astype(np.float32)
+    return np.clip(out, 0, 255).astype(np.uint8)
 
 N_FRAMES = 107
 FPS = 24.0
@@ -172,6 +186,10 @@ def build_stack_labels(item):
         cn_tag = "表情退化"
         en_tag = drv.get("en_tag", "01_PR_EXPR")
         bot_prefix = f"{en_tag}"
+    elif cat == "05_微笑改说话":
+        short_drv = drv.get("drv_id", "").split("_")[-1]
+        bot_prefix = f"05_PR_SMILE2SPEAK | drv={short_drv}"
+        cn_tag = "微笑改说话"
     elif cat == "06_微笑改沉默":
         bot_prefix = "06_SMILE2SILENT | PR-m1"
         cn_tag = "微笑改沉默"
@@ -467,6 +485,7 @@ def measure_face_sharp(src_rgb, deg_rgb, sample_indices=None):
 
 CATEGORY_QUOTAS = {
     "01_表情退化": 5300,
+    "05_微笑改说话": 4500,
     "06_微笑改沉默": 4500,
     "07_口型时间错位": 3150,
 }
