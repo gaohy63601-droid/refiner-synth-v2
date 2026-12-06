@@ -55,6 +55,14 @@ elif [ "$N_GPUS" -ge 4 ]; then
     GPUS_05=(2 3)
     GPUS_06=(3)
     GPUS_MESH=(0 2)
+elif [ "$N_GPUS" -ge 2 ]; then
+    GPUS_04=(0)
+    GPUS_02=(1)
+    GPUS_03=(0)
+    GPUS_PR=(1)
+    GPUS_05=(0)
+    GPUS_06=(1)
+    GPUS_MESH=(0 1)
 else
     GPUS_04=(0)
     GPUS_02=(0)

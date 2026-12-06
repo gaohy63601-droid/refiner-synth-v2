@@ -478,7 +478,7 @@ def measure_face_sharp(src_rgb, deg_rgb, sample_indices=None):
         if sub_rs:
             mouth_mins.append(min(sub_rs))
     if not ratios:
-        return 1.0, 100.0, 100.0, 1.0, 1.0
+        return 0.0, 0.0, 0.0, 0.0, 0.0
     return (
         float(np.median(ratios)),
         float(np.median(gds)),

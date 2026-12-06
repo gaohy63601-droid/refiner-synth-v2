@@ -7,6 +7,8 @@ import os
 import sys
 from pathlib import Path
 
+import numpy as np
+
 QUOTAS = {
     "01_表情退化": 5300,
     "02_说话改说不同的话": 7358,
@@ -54,6 +56,12 @@ def main():
                     n_meta += 1
                     if _is_nonempty(d / "mesh_v6.npz") and _is_nonempty(d / "mesh_v6.mp4"):
                         try:
+                            _mz = np.load(str(d / "mesh_v6.npz"))
+                            if "version" not in _mz or str(_mz["version"]) != "v6_nosmirk_dw2":
+                                continue
+                        except Exception:
+                            continue
+                        try:
                             stk_str = json.loads((d / "meta.json").read_text(encoding="utf-8")).get("stacked_mp4", "")
                         except Exception:
                             stk_str = ""
@@ -89,14 +97,14 @@ def main():
     print(f"{'TOTAL':22s} | {total_target:6d} | {total_meta:6d} | {total_v6:6d} | {total_rej:5d} | {max(0, total_target - total_v6):6d}")
 
     if args.export_manifest:
+        if any_gap:
+            print("ERROR: Not all categories reached target quota (Gap > 0); manifest not written.", file=sys.stderr)
+            sys.exit(1)
         mpath = out_root / "manifest_verified.jsonl"
         with open(mpath, "w", encoding="utf-8") as f:
             for r in verified_records:
                 f.write(json.dumps(r, ensure_ascii=False) + "\n")
         print(f"Exported {len(verified_records)} verified entries -> {mpath}")
-        if any_gap:
-            print("ERROR: Not all categories reached target quota (Gap > 0).", file=sys.stderr)
-            sys.exit(1)
 
     if below_min:
         print(f"ERROR: One or more categories have fewer than --min-per-cat={args.min_per_cat} complete samples.", file=sys.stderr)

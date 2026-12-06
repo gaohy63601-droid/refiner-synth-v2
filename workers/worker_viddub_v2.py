@@ -76,7 +76,7 @@ def check_04_closed_mouth(ed_frames):
             # Normalize by the person's own outer lip height (upper outer 71 -> lower outer 53)
             outer = float(np.linalg.norm(lm[71] - lm[53])) + 1e-6
             ratios.append(inner / outer)
-    if len(ratios) < max(1, int(0.90 * len(ed_frames))):
+    if len(ratios) < max(1, len(ed_frames) - 2):
         return 1.0, 1.0
     return float(np.median(ratios)), float(np.max(ratios))
 
@@ -306,11 +306,7 @@ def precheck_04_gt_has_closed_ref(gt_frames):
     if len(ratios) < 10:
         return False, 1.0
     arr = np.array(ratios, dtype=np.float32)
-    roll3 = np.maximum.reduce([
-        np.pad(arr, (1, 0), mode="edge")[:-1],
-        arr,
-        np.pad(arr, (0, 1), mode="edge")[1:],
-    ])
+    roll3 = np.maximum.reduce([arr[:-2], arr[1:-1], arr[2:]])
     min_3f = float(np.min(roll3))
     return (min_3f <= 0.08), min_3f
 
@@ -400,6 +396,7 @@ def process_one(item, runtime, tar_cache: TarCache, silence_wav: Path, out_root:
 
     ed_frames = read_bgr_107(tmp_ed_mp4)
     sync_res = None
+    lip_med = lip_max = None
     if item["category"] == "04_说话改沉默":
         lip_med, lip_max = check_04_closed_mouth(ed_frames)
         # Relative inner-lip-gap / outer-lip-height ratio across f0..f106
@@ -452,6 +449,9 @@ def process_one(item, runtime, tar_cache: TarCache, silence_wav: Path, out_root:
         meta["syncnet_conf"] = sync_res["conf"]
         meta["syncnet_offset"] = sync_res["offset"]
         meta["syncnet_dist"] = sync_res["min_dist"]
+    if lip_med is not None:
+        meta["lip_med"] = round(float(lip_med), 4)
+        meta["lip_max"] = round(float(lip_max), 4)
     meta["gt_mp4"] = str(gt_mp4)
     meta["degraded_mp4"] = str(deg_mp4)
     meta["audio_wav"] = str(audio_wav)

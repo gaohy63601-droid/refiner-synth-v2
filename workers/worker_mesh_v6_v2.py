@@ -150,6 +150,14 @@ def extract_v6_one(sample_dir: Path, det, pose, sm=None):
     os.replace(tmp_v6_npz, v6_npz)
 
 
+def _is_v6_current(v6_npz: Path) -> bool:
+    try:
+        z = np.load(str(v6_npz))
+        return "version" in z and str(z["version"]) == "v6_nosmirk_dw2"
+    except Exception:
+        return False
+
+
 def scan_pending(out_root: Path, shard_id: int, num_shards: int):
     pending = []
     total_done_v6 = 0
@@ -162,7 +170,7 @@ def scan_pending(out_root: Path, shard_id: int, num_shards: int):
                 if not entry.is_dir():
                     continue
                 p = Path(entry.path)
-                if (p / "mesh_v6.npz").exists() and (p / "mesh_v6.mp4").exists():
+                if (p / "mesh_v6.npz").exists() and (p / "mesh_v6.mp4").exists() and _is_v6_current(p / "mesh_v6.npz"):
                     total_done_v6 += 1
                     continue
                 if (p / "mesh_rejected.txt").exists():
