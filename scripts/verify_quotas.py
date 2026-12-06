@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Verify net valid clip counts (meta.json + mesh_v6.npz, excluding mesh_rejected.txt)
-against the locked 34,578 quotas and export unified manifest.jsonl."""
+"""Verify net valid clip counts (all required media + mesh_v6 + stacked preview, excluding mesh_rejected.txt)
+against the locked 34,578 quotas and export unified manifest_verified.jsonl."""
 import argparse
 import json
 import os
+import sys
 from pathlib import Path
 
 QUOTAS = {
@@ -16,22 +17,32 @@ QUOTAS = {
     "07_口型时间错位": 3150,
 }
 
+REQUIRED_FILES = ("meta.json", "gt.mp4", "degraded.mp4", "audio.wav")
+
+
+def _is_nonempty(p: Path) -> bool:
+    return p.is_file() and p.stat().st_size > 0
+
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out-root", default=os.environ.get("OUT_ROOT", "./refiner_synth_v2_out"))
-    ap.add_argument("--export-manifest", action="store_true", help="Write verified manifest.jsonl to out-root")
+    ap.add_argument("--export-manifest", action="store_true", help="Write verified manifest_verified.jsonl to out-root (exits 1 if any Gap > 0)")
+    ap.add_argument("--min-per-cat", type=int, default=0, help="Require at least N complete samples per category (exits 1 otherwise, useful for smoke tests)")
     args = ap.parse_args()
 
     out_root = Path(args.out_root).resolve()
     total_meta = total_v6 = total_rej = total_target = 0
     verified_records = []
+    any_gap = False
+    below_min = False
 
     print(f"{'Category':22s} | {'Target':>6s} | {'Meta':>6s} | {'MeshV6':>6s} | {'Rej':>5s} | {'Gap':>6s}")
     print("-" * 70)
     for cat, target in QUOTAS.items():
         cdir = out_root / cat
         n_meta = n_v6 = n_rej = 0
+        cat_records = []
         if cdir.exists():
             for d in sorted(cdir.iterdir()):
                 if not d.is_dir():
@@ -39,13 +50,19 @@ def main():
                 if (d / "mesh_rejected.txt").exists():
                     n_rej += 1
                     continue
-                if (d / "meta.json").exists():
+                if all(_is_nonempty(d / fn) for fn in REQUIRED_FILES):
                     n_meta += 1
-                    if (d / "mesh_v6.npz").exists() and (d / "mesh_v6.mp4").exists():
+                    if _is_nonempty(d / "mesh_v6.npz") and _is_nonempty(d / "mesh_v6.mp4"):
+                        try:
+                            stk_str = json.loads((d / "meta.json").read_text(encoding="utf-8")).get("stacked_mp4", "")
+                        except Exception:
+                            stk_str = ""
+                        stk_ok = bool(stk_str) and _is_nonempty(Path(stk_str))
+                        if not stk_ok:
+                            continue
                         n_v6 += 1
-                        if args.export_manifest:
-                            stk = json.loads((d / "meta.json").read_text(encoding="utf-8")).get("stacked_mp4", "")
-                            verified_records.append({
+                        if args.export_manifest and len(cat_records) < target:
+                            cat_records.append({
                                 "sample_id": d.name,
                                 "category": cat,
                                 "dir": str(d),
@@ -54,9 +71,14 @@ def main():
                                 "audio_wav": str(d / "audio.wav"),
                                 "mesh_v6_npz": str(d / "mesh_v6.npz"),
                                 "mesh_v6_mp4": str(d / "mesh_v6.mp4"),
-                                "stacked_mp4": stk,
+                                "stacked_mp4": stk_str,
                             })
+        verified_records.extend(cat_records)
         gap = max(0, target - n_v6)
+        if gap > 0:
+            any_gap = True
+        if args.min_per_cat > 0 and n_v6 < args.min_per_cat:
+            below_min = True
         total_meta += n_meta
         total_v6 += n_v6
         total_rej += n_rej
@@ -72,6 +94,13 @@ def main():
             for r in verified_records:
                 f.write(json.dumps(r, ensure_ascii=False) + "\n")
         print(f"Exported {len(verified_records)} verified entries -> {mpath}")
+        if any_gap:
+            print("ERROR: Not all categories reached target quota (Gap > 0).", file=sys.stderr)
+            sys.exit(1)
+
+    if below_min:
+        print(f"ERROR: One or more categories have fewer than --min-per-cat={args.min_per_cat} complete samples.", file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":

@@ -12,6 +12,7 @@ Strictly replicates the advisor-approved showcase pipeline:
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -691,6 +692,7 @@ def main():
     pipe = PerformRecastPipeline(inference_cfg=inf_cfg, crop_cfg=crop_cfg)
     print(f"[pr s{args.shard_id}] pipeline loaded in {time.time() - t0:.1f}s", flush=True)
 
+    need_syncnet = any(it.get("category") in ("03_沉默改说话", "05_微笑改说话") for it in my_items)
     syncnet_gate = None
     try:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -699,9 +701,13 @@ def main():
         if sn_w is not None:
             syncnet_gate = SyncNetGate(sn_w, device="cuda")
             print(f"[pr s{args.shard_id}] inline SyncNet v2 gate enabled ({sn_w})", flush=True)
+        elif need_syncnet:
+            raise RuntimeError("syncnet_v2.model not found; refusing to run 03/05 without inline SyncNet v2 gate")
         else:
             print(f"[pr s{args.shard_id}] WARNING: syncnet_v2.model not found; inline SyncNet gate disabled", flush=True)
     except Exception as _e:
+        if need_syncnet:
+            raise RuntimeError(f"Failed to init required inline SyncNet v2 gate for 03/05: {_e}") from _e
         print(f"[pr s{args.shard_id}] WARNING: failed to init inline SyncNet gate: {_e}", flush=True)
 
     tmp_dir = Path(tempfile.mkdtemp(prefix=f"pr_w{args.shard_id}_"))

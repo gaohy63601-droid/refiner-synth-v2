@@ -78,8 +78,16 @@ snapshot_download(repo_id="Youku-AIGC/PerformRecast", local_dir="$PR_ROOT/pretra
 PY
 fi
 
-# 4. Ensure python_speech_features is installed (required by inline SyncNet v2 gate)
-"$PYTHON_GEN" -c "import python_speech_features" 2>/dev/null || "$PYTHON_GEN" -m pip install -q python_speech_features
+# 4. Ensure key Python dependencies are installed (assumes base PyTorch + CUDA is already installed in PYTHON_GEN)
+"$PYTHON_GEN" -c "import torch; assert torch.cuda.is_available(), 'CUDA unavailable'" || {
+    echo "ERROR: Please run setup_all.sh with a Python environment that has PyTorch + CUDA installed." >&2
+    exit 1
+}
+for pkg_mod in "python_speech_features:python_speech_features" "mediapipe:mediapipe" "diffusers:diffusers" "onnxruntime:onnxruntime-gpu"; do
+    mod="${pkg_mod%%:*}"
+    pip_name="${pkg_mod##*:}"
+    "$PYTHON_GEN" -c "import ${mod}" 2>/dev/null || "$PYTHON_GEN" -m pip install -q "${pip_name}"
+done
 
 # 5. Link mesh_pipeline weights unpacked from HF (weights/mesh_v6_weights.tar)
 if [ -d "$DATA_ROOT/mesh_pipeline_weights" ] && [ ! -e "$REPO_DIR/mesh_pipeline/weights" ]; then

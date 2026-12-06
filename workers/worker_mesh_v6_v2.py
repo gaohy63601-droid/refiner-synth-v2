@@ -70,9 +70,17 @@ def extract_v6_one(sample_dir: Path, det, pose, sm=None):
     v6_npz = sample_dir / "mesh_v6.npz"
     v6_mp4 = sample_dir / "mesh_v6.mp4"
 
-    # Step 1: mesh_v5 (skip unused mesh_v5.mp4 encode)
-    if not v5_npz.exists():
-        tmp_v5 = sample_dir / "mesh_v5.tmp.npz"
+    # Step 1: mesh_v5 (skip unused mesh_v5.mp4 encode; ignore legacy caches lacking dw_r/dw_conf)
+    need_v5 = not v5_npz.exists()
+    if not need_v5:
+        try:
+            _chk = np.load(str(v5_npz))
+            if "dw_r" not in _chk or "dw_conf" not in _chk:
+                need_v5 = True
+        except Exception:
+            need_v5 = True
+    if need_v5:
+        tmp_v5 = sample_dir / f"mesh_v5.{os.getpid()}.tmp.npz"
         v5.process(str(gt_mp4), None, None, str(tmp_v5), None, 0, det, pose)
         os.replace(tmp_v5, v5_npz)
 
@@ -136,6 +144,7 @@ def extract_v6_one(sample_dir: Path, det, pose, sm=None):
         valid=V,
         fps=24.0,
         frame_size=np.array([W, H]),
+        version=np.array("v6_nosmirk_dw2"),
     )
     os.replace(tmp_v6_mp4, v6_mp4)
     os.replace(tmp_v6_npz, v6_npz)

@@ -64,9 +64,7 @@ def check_04_closed_mouth(ed_frames):
         )
         _LIP_APP.prepare(ctx_id=-1, det_size=(256, 256))
     ratios = []
-    for idx in (0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 106):
-        if idx >= len(ed_frames):
-            continue
+    for idx in range(len(ed_frames)):
         faces = _LIP_APP.get(ed_frames[idx])
         if faces:
             lm = faces[0].landmark_2d_106
@@ -78,8 +76,8 @@ def check_04_closed_mouth(ed_frames):
             # Normalize by the person's own outer lip height (upper outer 71 -> lower outer 53)
             outer = float(np.linalg.norm(lm[71] - lm[53])) + 1e-6
             ratios.append(inner / outer)
-    if not ratios:
-        return 0.0, 0.0
+    if len(ratios) < max(1, int(0.90 * len(ed_frames))):
+        return 1.0, 1.0
     return float(np.median(ratios)), float(np.max(ratios))
 
 WEIGHT_ROOT = Path(os.environ.get("VIDDUB_WEIGHT_ROOT", str(VIDDUB_ROOT / "weights")))
@@ -292,7 +290,7 @@ def precheck_04_gt_has_closed_ref(gt_frames):
     if _LIP_APP is None:
         check_04_closed_mouth(gt_frames[:1])
     ratios = []
-    for idx in range(0, len(gt_frames), 3):
+    for idx in range(len(gt_frames)):
         faces = _LIP_APP.get(gt_frames[idx])
         if faces:
             lm = faces[0].landmark_2d_106
@@ -512,9 +510,9 @@ def main():
         if cache_ctx.exists():
             return torch.load(cache_ctx, map_location="cpu")
         ctx = _orig_enc(device, torch_dtype=torch.bfloat16)
-        tmp_c = cache_ctx.with_suffix(".pt.tmp")
+        tmp_c = cache_ctx.with_suffix(f".pt.{os.getpid()}.tmp")
         torch.save(ctx, tmp_c)
-        tmp_c.rename(cache_ctx)
+        os.replace(tmp_c, cache_ctx)
         return ctx
 
     viddub_infer.full_context_runtime.encode_empty_text_context = _cached_empty_ctx
@@ -526,6 +524,7 @@ def main():
     )
     print(f"[viddub s{args.shard_id}] model loaded in {time.time() - t0:.1f}s", flush=True)
 
+    need_syncnet = any(it.get("category") in ("02_说话改说不同的话", "03_沉默改说话") for it in my_items)
     syncnet_gate = None
     try:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -534,9 +533,13 @@ def main():
         if sn_w is not None:
             syncnet_gate = SyncNetGate(sn_w, device="cuda")
             print(f"[viddub s{args.shard_id}] inline SyncNet v2 gate enabled ({sn_w})", flush=True)
+        elif need_syncnet:
+            raise RuntimeError("syncnet_v2.model not found; refusing to run 02/03 without inline SyncNet v2 gate")
         else:
             print(f"[viddub s{args.shard_id}] WARNING: syncnet_v2.model not found; inline SyncNet gate disabled", flush=True)
     except Exception as _e:
+        if need_syncnet:
+            raise RuntimeError(f"Failed to init required inline SyncNet v2 gate for 02/03: {_e}") from _e
         print(f"[viddub s{args.shard_id}] WARNING: failed to init inline SyncNet gate: {_e}", flush=True)
 
     tmp_dir = Path(tempfile.mkdtemp(prefix=f"vd_w{args.shard_id}_"))

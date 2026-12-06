@@ -69,8 +69,8 @@ CUDA_VISIBLE_DEVICES="$GPU_ID" "$PYTHON_GEN" "$REPO_DIR/workers/worker_pr_v2.py"
     --plan "$SMOKE_OUT/plans/smoke_pr.jsonl" --data-root "$DATA_ROOT" --out-root "$SMOKE_OUT" --shard-id 0 --num-shards 1
 
 echo "=== [3/3] Running mesh_v6 smoke test on GPU $GPU_ID ==="
-CUDA_VISIBLE_DEVICES="$GPU_ID" timeout 300 "$PYTHON_MESH" "$REPO_DIR/workers/worker_mesh_v6_v2.py" \
-    --out-root "$SMOKE_OUT" --shard-id 0 --num-shards 1 --once || true
+CUDA_VISIBLE_DEVICES="$GPU_ID" timeout 600 "$PYTHON_MESH" "$REPO_DIR/workers/worker_mesh_v6_v2.py" \
+    --out-root "$SMOKE_OUT" --shard-id 0 --num-shards 1 --once
 
 echo "=== Smoke Test Summary ==="
-"$PYTHON_GEN" "$REPO_DIR/scripts/verify_quotas.py" --out-root "$SMOKE_OUT"
+"$PYTHON_GEN" "$REPO_DIR/scripts/verify_quotas.py" --out-root "$SMOKE_OUT" --min-per-cat 1

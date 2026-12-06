@@ -37,7 +37,7 @@ bash scripts/setup_all.sh --deps-dir "$DEPS_DIR"
 该脚本会自动完成：
 1. 克隆 `VidDub` 并应用 `patches/viddub_closed_ref_picker.patch`（`04` 连续 3 帧闭嘴最清晰参考帧补丁，必须应用）；
 2. 克隆 `PerformRecast` 并准备 `pretrained_weights/`（含 `insightface/models/buffalo_l`）；
-3. 安装生成环境与 `mesh_v6` 依赖（`torch`、`diffusers`、`onnxruntime-gpu`、`mediapipe`、`opencv-python`、`ffmpeg`、`huggingface_hub` 等）。
+3. 检测基础 PyTorch + CUDA 环境并自动补装缺失的 `python_speech_features`、`mediapipe`、`diffusers`、`onnxruntime-gpu` 等依赖（前置需在当前 Python 环境中已安装与集群驱动匹配的 PyTorch + CUDA 与 `ffmpeg`）。
 
 > 若集群已有现成 Python 环境，只需设置 `PYTHON_GEN`、`PYTHON_MESH`、`VIDDUB_ROOT`、`PR_ROOT` 指向对应路径，并确保已执行：
 > `git -C "$VIDDUB_ROOT" apply "$REPO_DIR/patches/viddub_closed_ref_picker.patch"`
