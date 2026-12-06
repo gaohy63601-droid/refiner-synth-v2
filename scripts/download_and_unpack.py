@@ -57,8 +57,8 @@ def main():
                     (dst_sub / f.name).write_bytes(f.read_bytes())
             print(f"Copied {sub}/ -> {dst_sub}", flush=True)
 
-    # Unpack all tar shards in parallel
-    tars = sorted(local_dir.rglob("*.tar"))
+    # Unpack all tar shards in parallel (skip performrecast_weights.tar which setup_all.sh unpacks into PR_ROOT)
+    tars = sorted(t for t in local_dir.rglob("*.tar") if t.name != "performrecast_weights.tar")
     print(f"Found {len(tars)} tar shards to unpack into {data_root} ...", flush=True)
     with ThreadPoolExecutor(max_workers=args.workers) as ex:
         futs = [ex.submit(_unpack_one, t, data_root) for t in tars]

@@ -76,14 +76,30 @@ for repo_id, dst in downloads:
     snapshot_download(repo_id=repo_id, local_dir=str(dst))
 PY
 
-# 4. Clone PerformRecast @ pinned commit + download pretrained weights via official script
+# 4. Clone PerformRecast @ pinned commit + download pretrained weights from public HF mirror (avoids Google Drive quota limits)
 PR_ROOT="$WORKSPACE_ROOT/PerformRecast"
 if [ ! -d "$PR_ROOT/.git" ]; then
     git clone https://github.com/youku-aigc/PerformRecast.git "$PR_ROOT"
 fi
 git -C "$PR_ROOT" checkout 0206abf3ba9e5b1eaa3cdc584879d5fa20d6a0b4
-if [ ! -f "$PR_ROOT/pretrained_weights/performrecast/spade_generator.pth" ] || [ ! -d "$PR_ROOT/pretrained_weights/insightface/models/buffalo_l" ]; then
-    (cd "$PR_ROOT" && PATH="$(dirname "$PYTHON_GEN"):$PATH" PERFORMRECAST_PRETRAINED="$PR_ROOT/pretrained_weights" bash scripts/download_weights.sh)
+if [ ! -f "$PR_ROOT/pretrained_weights/performrecast/spade_generator.pth" ] || [ ! -f "$PR_ROOT/pretrained_weights/landmark.onnx" ] || [ ! -d "$PR_ROOT/pretrained_weights/insightface/models/buffalo_l" ]; then
+    "$PYTHON_GEN" - <<PY
+import tarfile
+from pathlib import Path
+from huggingface_hub import hf_hub_download
+
+dst = Path("$PR_ROOT/pretrained_weights")
+dst.mkdir(parents=True, exist_ok=True)
+print("Downloading PerformRecast weights from ghyggg/refiner-synth-v2-inputs ...", flush=True)
+tar_p = hf_hub_download(
+    repo_id="ghyggg/refiner-synth-v2-inputs",
+    filename="weights/performrecast_weights.tar",
+    repo_type="dataset",
+)
+with tarfile.open(tar_p, "r") as tf:
+    tf.extractall(path=dst)
+print(f"[OK] Unpacked PerformRecast weights -> {dst}", flush=True)
+PY
 fi
 
 # 5. Link mesh_pipeline weights unpacked from HF (weights/mesh_v6_weights.tar)
