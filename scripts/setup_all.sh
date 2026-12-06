@@ -31,22 +31,19 @@ done
 
 mkdir -p "$WORKSPACE_ROOT"
 
-# 1. Verify base PyTorch + CUDA and install missing Python dependencies BEFORE downloading weights
+# 1. Verify base PyTorch + CUDA and install all required runtime Python dependencies BEFORE downloading weights
 "$PYTHON_GEN" -c "import torch; assert torch.cuda.is_available(), 'CUDA unavailable'" || {
     echo "ERROR: Please run setup_all.sh with a Python environment that has PyTorch + CUDA installed." >&2
     exit 1
 }
-for pkg_mod in \
-    "huggingface_hub:huggingface_hub" \
-    "gdown:gdown" \
-    "python_speech_features:python_speech_features" \
-    "mediapipe:mediapipe" \
-    "diffusers:diffusers" \
-    "onnxruntime:onnxruntime-gpu"; do
-    mod="${pkg_mod%%:*}"
-    pip_name="${pkg_mod##*:}"
-    "$PYTHON_GEN" -c "import ${mod}" 2>/dev/null || "$PYTHON_GEN" -m pip install -q "${pip_name}"
-done
+"$PYTHON_GEN" -m pip install -q \
+    "numpy<2" \
+    "onnxruntime-gpu==1.22.0" \
+    huggingface_hub gdown python_speech_features \
+    mediapipe diffusers transformers accelerate safetensors peft sentencepiece \
+    scipy soundfile librosa einops ftfy regex pyyaml omegaconf \
+    opencv-python-headless imageio imageio-ffmpeg scikit-image albumentations \
+    insightface onnx tyro rich pykalman easydict timm decord lpips pytorch-lightning requests
 
 # 2. Clone VidDub @ pinned commit + apply 04 contiguous closed-ref patch
 VIDDUB_ROOT="$WORKSPACE_ROOT/VidDub"
