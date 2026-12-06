@@ -77,8 +77,9 @@ def check_04_closed_mouth(ed_frames):
             outer = float(np.linalg.norm(lm[71] - lm[53])) + 1e-6
             ratios.append(inner / outer)
     if len(ratios) < max(1, len(ed_frames) - 2):
-        return 1.0, 1.0
-    return float(np.median(ratios)), float(np.max(ratios))
+        return 1.0, 1.0, 1.0
+    arr = np.asarray(ratios, dtype=np.float32)
+    return float(np.median(arr)), float(np.percentile(arr, 98)), float(np.max(arr))
 
 WEIGHT_ROOT = Path(os.environ.get("VIDDUB_WEIGHT_ROOT", str(VIDDUB_ROOT / "weights")))
 MODEL_DIR = WEIGHT_ROOT / "VidDub"
@@ -396,14 +397,14 @@ def process_one(item, runtime, tar_cache: TarCache, silence_wav: Path, out_root:
 
     ed_frames = read_bgr_107(tmp_ed_mp4)
     sync_res = None
-    lip_med = lip_max = None
+    lip_med = lip_p98 = lip_max = None
     if item["category"] == "04_说话改沉默":
-        lip_med, lip_max = check_04_closed_mouth(ed_frames)
-        # Relative inner-lip-gap / outer-lip-height ratio across f0..f106
-        # Calibrated: 001348 (OK) med=0.040 max=0.075 vs 008957 (f90/f106 open) max=0.154
-        if lip_max > 0.10 or lip_med > 0.07:
+        lip_med, lip_p98, lip_max = check_04_closed_mouth(ed_frames)
+        # Full 107-frame closed-mouth gate: block any multi-frame opening (p98 > 0.10 or med > 0.07)
+        # while tolerating 1-2 frames of tiny landmark jitter up to max <= 0.13.
+        if lip_p98 > 0.10 or lip_max > 0.13 or lip_med > 0.07:
             shutil.rmtree(sample_dir, ignore_errors=True)
-            raise RuntimeError(f"SILENCE_NOT_CLOSED inner_outer_med={lip_med:.3f} max={lip_max:.3f}")
+            raise RuntimeError(f"SILENCE_NOT_CLOSED med={lip_med:.3f} p98={lip_p98:.3f} max={lip_max:.3f}")
     elif item["category"] in ("02_说话改说不同的话", "03_沉默改说话") and syncnet_gate is not None:
         sync_res = syncnet_gate.score_frames_and_audio(ed_frames, drv_wav, is_rgb=False, vshift=15)
         if (not sync_res or sync_res["conf"] < 2.0 or abs(sync_res["offset"]) > 3) and item["category"] == "03_沉默改说话" and alt_03_drvs:
@@ -451,6 +452,7 @@ def process_one(item, runtime, tar_cache: TarCache, silence_wav: Path, out_root:
         meta["syncnet_dist"] = sync_res["min_dist"]
     if lip_med is not None:
         meta["lip_med"] = round(float(lip_med), 4)
+        meta["lip_p98"] = round(float(lip_p98), 4)
         meta["lip_max"] = round(float(lip_max), 4)
     meta["gt_mp4"] = str(gt_mp4)
     meta["degraded_mp4"] = str(deg_mp4)
