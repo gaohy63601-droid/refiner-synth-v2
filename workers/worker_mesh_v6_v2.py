@@ -101,8 +101,14 @@ def extract_v6_one(sample_dir: Path, det, pose, sm):
     SV = np.stack(VV) if VV else np.zeros((0, T, 5023, 3), dtype=np.float32)
 
     out = P.copy()
+    dw_r_all = m["dw_r"] if "dw_r" in m else None
+    dw_c_all = m["dw_conf"] if "dw_conf" in m else None
     for k, t in enumerate(people):
-        out[t], _ = mt.transfer(P[t], V[t], SV[k])
+        out[t], _ = mt.transfer(
+            P[t], V[t], SV[k],
+            dw_r=dw_r_all[t] if dw_r_all is not None else None,
+            dw_conf=dw_c_all[t] if dw_c_all is not None else None,
+        )
 
     tmp_v6_mp4 = sample_dir / "mesh_v6.tmp.mp4"
     enc = subprocess.Popen(

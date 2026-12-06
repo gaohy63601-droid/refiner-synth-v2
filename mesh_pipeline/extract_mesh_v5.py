@@ -441,7 +441,7 @@ def process(video, base, out_ctrl, out_npz, out_preview, gpu, det_sess=None, pos
     t1 = time.time()
 
     tracks = build_tracks(dets, n)
-    all_pts, all_valid, stats = [], [], []
+    all_pts, all_valid, all_dwr, all_dwc, stats = [], [], [], [], []
     base_opts = mp_tasks.BaseOptions(model_asset_path=FL_TASK)
     for tr in tracks:
         fidx = np.array(sorted(tr["frames"]))
@@ -456,6 +456,8 @@ def process(video, base, out_ctrl, out_npz, out_preview, gpu, det_sess=None, pos
             min_tracking_confidence=0.3)
         pts = np.zeros((n, 478, 2), np.float32); valid = np.zeros(n, bool)
         zs = np.zeros((n, 478), np.float32)
+        dw_r = np.full(n, np.nan, np.float32)
+        dw_conf = np.zeros(n, np.float32)
         errs = []
         n_legacy = 0
         with mp_vision.FaceLandmarker.create_from_options(opts) as lm, \
@@ -463,6 +465,9 @@ def process(video, base, out_ctrl, out_npz, out_preview, gpu, det_sess=None, pos
                                min_detection_confidence=0.3) as legacy:
             for j, i in enumerate(fidx):
                 _, kp68, sc68 = tr["frames"][i]
+                dw_w = float(np.linalg.norm(kp68[48] - kp68[54])) + 1e-6
+                dw_r[i] = float(np.linalg.norm(kp68[62] - kp68[66])) / dw_w
+                dw_conf[i] = float(min(sc68[48], sc68[54], sc68[62], sc68[66]))
                 side = CROP_SCALE * geo[j, 2]
                 x0, y0 = geo[j, 0] - side / 2, geo[j, 1] - side / 2
                 s = CROP_RES / side
@@ -517,6 +522,7 @@ def process(video, base, out_ctrl, out_npz, out_preview, gpu, det_sess=None, pos
         pts, valid = temporal_clean(pts, valid)
         zs = clean_z(zs, raw_mask, valid)
         all_pts.append(np.concatenate([pts, zs[:, :, None]], 2)); all_valid.append(valid)
+        all_dwr.append(dw_r); all_dwc.append(dw_conf)
         stats.append((len(fidx), int(raw_valid) - n_legacy, n_legacy, n_dd, int(valid.sum()),
                       float(np.median(errs)) if errs else -1.0))
     t2 = time.time()
@@ -549,6 +555,8 @@ def process(video, base, out_ctrl, out_npz, out_preview, gpu, det_sess=None, pos
         np.savez_compressed(out_npz,
                             pts=np.stack(all_pts) if all_pts else np.zeros((0, n, 478, 3), np.float32),
                             valid=np.stack(all_valid) if all_valid else np.zeros((0, n), bool),
+                            dw_r=np.stack(all_dwr) if all_dwr else np.zeros((0, n), np.float32),
+                            dw_conf=np.stack(all_dwc) if all_dwc else np.zeros((0, n), np.float32),
                             fps=FPS, frame_size=np.array([W, H]))
     t3 = time.time()
     return {"frames": n, "tracks": stats, "t_dwpose": t1 - t0, "t_mesh": t2 - t1, "t_render": t3 - t2}
