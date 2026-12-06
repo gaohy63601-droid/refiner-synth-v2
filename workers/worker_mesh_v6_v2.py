@@ -90,6 +90,12 @@ def extract_v6_one(sample_dir: Path, det, pose, sm=None):
     valid_ratio = float(V[people[0]].mean())
     if valid_ratio < 0.98:
         raise RuntimeError(f"MESH_REJECT_OCCLUDED valid_ratio={valid_ratio:.3f} < 0.98")
+    # Reject sustained extreme side-profile clips (median |yaw| > 40 deg, <1% of dataset)
+    p0 = P[people[0]][V[people[0]]]
+    yaw_proxy = np.abs((p0[:, 1, 0] - p0[:, 234, 0]) / np.maximum(1.0, p0[:, 454, 0] - p0[:, 234, 0]) - 0.5) * 120.0
+    med_yaw = float(np.median(yaw_proxy))
+    if med_yaw > 40.0:
+        raise RuntimeError(f"MESH_REJECT_EXTREME_PROFILE med_yaw={med_yaw:.1f}")
 
     out = P.copy()
     dw_r_all = m["dw_r"] if "dw_r" in m else None
