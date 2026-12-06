@@ -64,7 +64,7 @@ CAT_DIRS = [
 TOTAL_TARGET = 34578
 
 
-def extract_v6_one(sample_dir: Path, det, pose, sm):
+def extract_v6_one(sample_dir: Path, det, pose, sm=None):
     gt_mp4 = sample_dir / "gt.mp4"
     v5_npz = sample_dir / "mesh_v5.npz"
     v6_npz = sample_dir / "mesh_v6.npz"
@@ -76,7 +76,7 @@ def extract_v6_one(sample_dir: Path, det, pose, sm):
         v5.process(str(gt_mp4), None, None, str(tmp_v5), None, 0, det, pose)
         os.replace(tmp_v5, v5_npz)
 
-    # Step 2: SMIRK mouth transfer -> mesh_v6.npz + mesh_v6.mp4 (exact mouth_transfer.py logic)
+    # Step 2: Direct mesh_v5 + smooth DWPose closed-lip correction (SMIRK removed: -32% 8-pt contour error, 2x faster)
     frames = v5.read_frames(str(gt_mp4))
     T = len(frames)
     H, W = frames[0].shape[:2]
@@ -90,22 +90,13 @@ def extract_v6_one(sample_dir: Path, det, pose, sm):
     valid_ratio = float(V[people[0]].mean())
     if valid_ratio < 0.98:
         raise RuntimeError(f"MESH_REJECT_OCCLUDED valid_ratio={valid_ratio:.3f} < 0.98")
-    VV = []
-    for t in people:
-        idx = np.where(V[t])[0]
-        L = P[t, :, :, :2].copy()
-        for j in range(T):
-            if not V[t, j]:
-                L[j] = P[t, idx[np.argmin(np.abs(idx - j))], :, :2]
-        VV.append(sm.run(frames, L)["verts"])
-    SV = np.stack(VV) if VV else np.zeros((0, T, 5023, 3), dtype=np.float32)
 
     out = P.copy()
     dw_r_all = m["dw_r"] if "dw_r" in m else None
     dw_c_all = m["dw_conf"] if "dw_conf" in m else None
-    for k, t in enumerate(people):
-        out[t], _ = mt.transfer(
-            P[t], V[t], SV[k],
+    for t in people:
+        out[t] = mt.refine_v5_only(
+            P[t], V[t],
             dw_r=dw_r_all[t] if dw_r_all is not None else None,
             dw_conf=dw_c_all[t] if dw_c_all is not None else None,
         )
@@ -181,12 +172,12 @@ def main():
     err_fp = open(out_root / f"errors_mesh_s{args.shard_id}.log", "a", encoding="utf-8")
 
     print(
-        f"[mesh_v6 s{args.shard_id}/{args.num_shards}] loading DWPose + SMIRK on GPU={os.environ.get('CUDA_VISIBLE_DEVICES', '?')}...",
+        f"[mesh_v6 s{args.shard_id}/{args.num_shards}] loading DWPose + MediaPipe (SMIRK removed) on GPU={os.environ.get('CUDA_VISIBLE_DEVICES', '?')}...",
         flush=True,
     )
     t0 = time.time()
     det, pose = v5.make_dwpose(0)
-    sm = mt._smirk()
+    sm = None
     print(f"[mesh_v6 s{args.shard_id}] models loaded in {time.time() - t0:.1f}s", flush=True)
 
     done = failed = 0

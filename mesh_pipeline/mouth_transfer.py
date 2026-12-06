@@ -45,6 +45,52 @@ def to_mp(Vt):
     return np.concatenate([Q, np.array(iris)], 0)
 
 
+def _apply_dwpose_closed_fix(P, idx, dw_r, dw_conf):
+    """Smooth DWPose-assisted inner-lip closure on mesh_v5 (no SMIRK):
+    Fixes MediaPipe false-open on heavy beards/occlusion when high-conf DWPose + 5-frame neighbors
+    agree tightly closed, with zero-phase Gaussian smoothing (SIGMA_CORR) to prevent any jitter."""
+    out = P.copy()
+    if dw_r is None or dw_conf is None:
+        return out
+    T = len(P)
+    corr = np.zeros((T, 478, 2), dtype=np.float64)
+    for i in idx:
+        r_dw = float(dw_r[i])
+        cf = float(dw_conf[i])
+        if not np.isfinite(r_dw):
+            continue
+        w_mp = float(np.linalg.norm(P[i, 61, :2] - P[i, 291, :2])) + 1e-6
+        r_mp = float(np.linalg.norm(P[i, 13, :2] - P[i, 14, :2])) / w_mp
+        if r_mp >= 0.045 and r_dw < 0.025 and cf >= 0.55:
+            lo, hi = max(0, i - 2), min(T, i + 3)
+            nb = dw_r[lo:hi]
+            nb = nb[np.isfinite(nb)]
+            if len(nb) > 0 and float(np.median(nb)) < 0.030:
+                cur_gap = float(np.linalg.norm(out[i, 13, :2] - out[i, 14, :2])) + 1e-6
+                tgt_gap = r_dw * w_mp
+                scale = min(1.0, tgt_gap / cur_gap)
+                for u_idx, l_idx in zip(UPPER_INNER[1:-1], LOWER_INNER[1:-1]):
+                    m_y = 0.5 * (out[i, u_idx, 1] + out[i, l_idx, 1])
+                    corr[i, u_idx, 1] = (m_y + (out[i, u_idx, 1] - m_y) * scale) - out[i, u_idx, 1]
+                    corr[i, l_idx, 1] = (m_y + (out[i, l_idx, 1] - m_y) * scale) - out[i, l_idx, 1]
+
+    starts = [0] + [k for k in range(1, len(idx)) if idx[k] != idx[k - 1] + 1] + [len(idx)]
+    for a, b in zip(starts[:-1], starts[1:]):
+        seg = idx[a:b]
+        if len(seg) >= 3:
+            corr[seg] = gaussian_filter1d(corr[seg], SIGMA_CORR, axis=0, mode="nearest")
+    out[idx, :, :2] = out[idx, :, :2] + corr[idx]
+    return out
+
+
+def refine_v5_only(P, V, dw_r=None, dw_conf=None):
+    """Direct mesh_v5 + smooth DWPose closed-lip correction (SMIRK disabled)."""
+    idx = np.where(V)[0]
+    if len(idx) < 3:
+        return P.copy()
+    return _apply_dwpose_closed_fix(P, idx, dw_r, dw_conf)
+
+
 def _apply_2layer_lip_protection(P, out, idx, dw_r, dw_conf):
     """Smooth 2-layer inner-lip protection using DWPose cross-validation (zero frame-to-frame jitter):
     - Layer 1: When both MediaPipe (P) and DWPose agree closed, prevent SMIRK from prying inner lips open.
