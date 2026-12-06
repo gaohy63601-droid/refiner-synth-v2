@@ -3,7 +3,7 @@
 本仓库用于从 0 开始一键搭建环境、拉取 HuggingFace 公开输入数据、跑通 7/7 冒烟验收，并在多卡集群上批量生产 **34,578 条净有效** Refiner 训练样本（512x512, 24fps, 107 帧, 100% 真实音频, 含 `mesh_v6.npz` + `mesh_v6.mp4` + `all_stacked/` 对比预览）。
 
 - **代码仓库（Public）**：`https://github.com/gaohy63601-droid/refiner-synth-v2`
-- **输入数据仓库（Public，无需 HF_TOKEN）**：`https://huggingface.co/datasets/ghyggg/refiner-synth-v2-inputs`（50 个文件，约 123.4 GB，包含全 7 类已清洗 GT 源、驱动源、5 份 `plans/*.jsonl` 及 `mesh_v6` 权重）
+- **输入数据仓库（Public，无需 HF_TOKEN）**：`https://huggingface.co/datasets/ghyggg/refiner-synth-v2-inputs`（51 个文件，约 123.4 GB，包含全 7 类已清洗去墨镜 GT 源、驱动源、6 份 `plans/*.jsonl` 及 `mesh_v6` 权重）
 - **配额与门控细则**：见 [TODO.md](./TODO.md)
 
 ---
