@@ -83,7 +83,7 @@ if [ ! -d "$PR_ROOT/.git" ]; then
 fi
 git -C "$PR_ROOT" checkout 0206abf3ba9e5b1eaa3cdc584879d5fa20d6a0b4
 if [ ! -f "$PR_ROOT/pretrained_weights/performrecast/spade_generator.pth" ] || [ ! -d "$PR_ROOT/pretrained_weights/insightface/models/buffalo_l" ]; then
-    (cd "$PR_ROOT" && PERFORMRECAST_PRETRAINED="$PR_ROOT/pretrained_weights" bash scripts/download_weights.sh)
+    (cd "$PR_ROOT" && PATH="$(dirname "$PYTHON_GEN"):$PATH" PERFORMRECAST_PRETRAINED="$PR_ROOT/pretrained_weights" bash scripts/download_weights.sh)
 fi
 
 # 5. Link mesh_pipeline weights unpacked from HF (weights/mesh_v6_weights.tar)
