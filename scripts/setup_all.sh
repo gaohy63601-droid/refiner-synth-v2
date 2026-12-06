@@ -9,9 +9,25 @@
 set -euo pipefail
 
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-WORKSPACE_ROOT="${WORKSPACE_ROOT:-$REPO_DIR/third_party}"
+WORKSPACE_ROOT="${DEPS_DIR:-${WORKSPACE_ROOT:-$REPO_DIR/third_party}}"
 DATA_ROOT="${DATA_ROOT:-$REPO_DIR/data_inputs}"
 PYTHON_GEN="${PYTHON_GEN:-python3}"
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --deps-dir|--workspace-root)
+            WORKSPACE_ROOT="$2"
+            shift 2
+            ;;
+        --data-root)
+            DATA_ROOT="$2"
+            shift 2
+            ;;
+        *)
+            shift
+            ;;
+    esac
+done
 
 mkdir -p "$WORKSPACE_ROOT"
 

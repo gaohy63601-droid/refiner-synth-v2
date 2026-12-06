@@ -8,7 +8,7 @@
 #   PR_ROOT      : path to PerformRecast repo (with pretrained_weights/)
 #   MESH_ROOT    : path to mesh_pipeline repo (extract_mesh_v5.py + mouth_transfer.py)
 #   PYTHON_GEN   : python binary for VidDub + PerformRecast
-#   PYTHON_MESH  : python binary for mesh_v6 (SMIRK + DWPose)
+#   PYTHON_MESH  : python binary for mesh_v6 (MediaPipe + DWPose)
 #
 # Optional env vars:
 #   TMUX_SESSION : default "refiner_synth"

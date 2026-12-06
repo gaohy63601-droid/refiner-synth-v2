@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Incremental persistent mesh_v6 (mesh_v5 + SMIRK mouth transfer) worker for /ssd_data/ghy/refiner_synth_v2/.
+"""Incremental persistent mesh_v6 (MediaPipe + DWPose closed-lip protection + extreme-profile gate) worker.
 
 Strictly reuses the exact extract_mesh_v5.py + mouth_transfer.py pipeline on gt.mp4 only:
   1. extract_mesh_v5.process(gt.mp4, ..., out_npz=mesh_v5.npz) (loads DWPose once)
