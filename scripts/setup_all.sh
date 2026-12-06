@@ -40,7 +40,7 @@ mkdir -p "$WORKSPACE_ROOT"
     "numpy<2" \
     "onnxruntime-gpu==1.22.0" \
     huggingface_hub gdown python_speech_features \
-    mediapipe diffusers transformers accelerate safetensors peft sentencepiece \
+    "mediapipe==0.10.21" diffusers transformers accelerate safetensors peft sentencepiece \
     scipy soundfile librosa einops ftfy regex pyyaml omegaconf \
     opencv-python-headless imageio imageio-ffmpeg scikit-image albumentations \
     insightface onnx tyro rich pykalman easydict timm decord lpips pytorch-lightning requests
