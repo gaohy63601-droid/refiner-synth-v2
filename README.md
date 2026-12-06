@@ -52,11 +52,11 @@ python3 scripts/download_and_unpack.py \
 ```
 
 脚本会自动完成：
-1. 拉取全部 50 个文件并并行解包 43 个 `.tar` 分片到 `$DATA_ROOT/`（`viddub_videos/`、`vividhead_04/`、`seamless_gt/`、`mesh_pipeline_weights/`）；
-2. 复制全部 6 份计划到 `$DATA_ROOT/plans/`（`plan_01_07.jsonl`、`plan_02.jsonl`、`plan_03.jsonl`、`plan_04.jsonl`、`plan_05.jsonl`、`plan_06.jsonl`）及 `drv_calm_00680.mp4` 到 `$DATA_ROOT/expr_drivers/`；
+1. 拉取全部文件并并行解包所有 `.tar` 分片到 `$DATA_ROOT/`（`viddub_videos/`、`vividhead_04/`、`seamless_gt/`、`mesh_pipeline_weights/`）；
+2. 复制全部 6 份已完成去墨镜与 GT SyncNet 预筛的计划到 `$DATA_ROOT/plans/`（`plan_01_07.jsonl`、`plan_02.jsonl`、`plan_03.jsonl`、`plan_04.jsonl`、`plan_05.jsonl`、`plan_06.jsonl`）、`drv_calm_00680.mp4` 到 `$DATA_ROOT/expr_drivers/`，以及 `syncnet_v2.model` 到 `$DATA_ROOT/weights/`；
 3. 自动软链 `$REPO_DIR/mesh_pipeline/weights -> $DATA_ROOT/mesh_pipeline_weights`。
 
-**验收检查**：确认 `$DATA_ROOT/plans/` 下 6 个 `.jsonl` 齐全、`$REPO_DIR/mesh_pipeline/weights/tris.npy` 存在。
+**验收检查**：确认 `$DATA_ROOT/plans/` 下 6 个 `.jsonl` 齐全、`$DATA_ROOT/weights/syncnet_v2.model` 存在、`$REPO_DIR/mesh_pipeline/weights/tris.npy` 存在。
 
 ### Step 4：运行 7/7 端到端冒烟自检（每类生成 1 条 + 门控 + `mesh_v6`）
 
@@ -80,7 +80,11 @@ export VIDDUB_PER_GPU=2   # 80GB 卡填 2（MediaPipe EGL 限制严禁超过 2�
 bash scripts/run_cluster.sh
 ```
 
-- 自动检测全部可用 GPU，在 `tmux` 会话 `refiner_synth` 中并行拉起 `01/07`、`02`、`03/05`、`04`、`06` 生成 worker + `mesh_v6` worker + 速度监控。
+- 自动检测全部可用 GPU，在 `tmux` 会话 `refiner_synth` 中并行拉起 `01/07`、`02`、`03`、`04`、`05`、`06` 生成 worker + `mesh_v6` worker + 速度监控。
+- **内置在线 SyncNet v2 门控（一步到位，无需二次回筛）**：
+  - **GT 侧**：HF 上的 `plan_04.jsonl` 已在上传前用 SyncNet v2（`conf >= 2.0 & |offset| <= 3`）全量筛除低同步 VividHead 样本并用 VidDub strict 补齐；其余说话 GT（`01/02/07`）均来自上游已筛过的 VidDub strict；
+  - **生成侧**：`worker_viddub_v2.py`（`02 / 03`）与 `worker_pr_v2.py`（`05`）启动时自动加载 `$DATA_ROOT/weights/syncnet_v2.model`（仅占约 0.25 GB 显存、0.15s/条），每生成一条立即对照驱动音频计算 SyncNet `conf` 和 `offset`；凡 `conf < 2.0` 或 `|offset| > 3` 立即丢弃并顺延下一条，通过者写入 `meta.json` 的 `syncnet_conf / syncnet_offset / syncnet_dist` 字段。
+  - 因此集群只需运行一遍 `run_cluster.sh`，产出的即全部为最终通过防糊、闭嘴、SyncNet 与 `mesh_v6` 全部门控的净有效样本，**无需跑完后再单独执行过滤脚本**。
 - 所有 worker 均原子提交 `meta.json`，中断后直接重跑 `bash scripts/run_cluster.sh` 即可无缝续跑，达标后自动停机。
 - 查看实时进度：`tail -f "$OUT_ROOT/speed_per_500.log"` 或 `tmux attach -t refiner_synth`。
 

@@ -62,7 +62,10 @@ snapshot_download(repo_id="Youku-AIGC/PerformRecast", local_dir="$PR_ROOT/pretra
 PY
 fi
 
-# 4. Link mesh_pipeline weights unpacked from HF (weights/mesh_v6_weights.tar)
+# 4. Ensure python_speech_features is installed (required by inline SyncNet v2 gate)
+"$PYTHON_GEN" -c "import python_speech_features" 2>/dev/null || "$PYTHON_GEN" -m pip install -q python_speech_features
+
+# 5. Link mesh_pipeline weights unpacked from HF (weights/mesh_v6_weights.tar)
 if [ -d "$DATA_ROOT/mesh_pipeline_weights" ] && [ ! -e "$REPO_DIR/mesh_pipeline/weights" ]; then
     ln -s "$DATA_ROOT/mesh_pipeline_weights" "$REPO_DIR/mesh_pipeline/weights"
     echo "[OK] Linked mesh_pipeline/weights -> $DATA_ROOT/mesh_pipeline_weights"

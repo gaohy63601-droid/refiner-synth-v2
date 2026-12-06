@@ -334,7 +334,7 @@ def _count_valid_cat(cat_dir: Path) -> int:
     return cnt
 
 
-def process_one(item, runtime, tar_cache: TarCache, silence_wav: Path, out_root: Path, tmp_dir: Path, data_root: Path):
+def process_one(item, runtime, tar_cache: TarCache, silence_wav: Path, out_root: Path, tmp_dir: Path, data_root: Path, syncnet_gate=None):
     sample_dir = out_root / item["category"] / item["sample_id"]
     meta_path = sample_dir / "meta.json"
     if meta_path.exists():
@@ -401,6 +401,7 @@ def process_one(item, runtime, tar_cache: TarCache, silence_wav: Path, out_root:
     )
 
     ed_frames = read_bgr_107(tmp_ed_mp4)
+    sync_res = None
     if item["category"] == "04_说话改沉默":
         lip_med, lip_max = check_04_closed_mouth(ed_frames)
         # Relative inner-lip-gap / outer-lip-height ratio across f0..f106
@@ -408,6 +409,13 @@ def process_one(item, runtime, tar_cache: TarCache, silence_wav: Path, out_root:
         if lip_max > 0.10 or lip_med > 0.07:
             shutil.rmtree(sample_dir, ignore_errors=True)
             raise RuntimeError(f"SILENCE_NOT_CLOSED inner_outer_med={lip_med:.3f} max={lip_max:.3f}")
+    elif item["category"] in ("02_说话改说不同的话", "03_沉默改说话") and syncnet_gate is not None:
+        sync_res = syncnet_gate.score_frames_and_audio(ed_frames, drv_wav, is_rgb=False, vshift=15)
+        if not sync_res or sync_res["conf"] < 2.0 or abs(sync_res["offset"]) > 3:
+            shutil.rmtree(sample_dir, ignore_errors=True)
+            c_val = sync_res["conf"] if sync_res else -1.0
+            o_val = sync_res["offset"] if sync_res else 99
+            raise RuntimeError(f"SYNCNET_REJECT conf={c_val:.2f} offset={o_val}")
     encode_frames_with_audio(ed_frames, audio_wav, deg_mp4, crf=18)
 
     # 3b. Write labeled 512x1024 stacked preview into flat all_stacked/ folder
@@ -422,6 +430,10 @@ def process_one(item, runtime, tar_cache: TarCache, silence_wav: Path, out_root:
     meta["n_frames"] = N_FRAMES
     meta["fps"] = FPS
     meta["resolution"] = "512x512"
+    if sync_res is not None:
+        meta["syncnet_conf"] = sync_res["conf"]
+        meta["syncnet_offset"] = sync_res["offset"]
+        meta["syncnet_dist"] = sync_res["min_dist"]
     meta["gt_mp4"] = str(gt_mp4)
     meta["degraded_mp4"] = str(deg_mp4)
     meta["audio_wav"] = str(audio_wav)
@@ -484,6 +496,19 @@ def main():
     )
     print(f"[viddub s{args.shard_id}] model loaded in {time.time() - t0:.1f}s", flush=True)
 
+    syncnet_gate = None
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from syncnet_gate import SyncNetGate, find_syncnet_weight
+        sn_w = find_syncnet_weight(data_root)
+        if sn_w is not None:
+            syncnet_gate = SyncNetGate(sn_w, device="cuda")
+            print(f"[viddub s{args.shard_id}] inline SyncNet v2 gate enabled ({sn_w})", flush=True)
+        else:
+            print(f"[viddub s{args.shard_id}] WARNING: syncnet_v2.model not found; inline SyncNet gate disabled", flush=True)
+    except Exception as _e:
+        print(f"[viddub s{args.shard_id}] WARNING: failed to init inline SyncNet gate: {_e}", flush=True)
+
     tmp_dir = Path(tempfile.mkdtemp(prefix=f"vd_w{args.shard_id}_"))
     silence_wav = tmp_dir / "silence_4p6s.wav"
     sf.write(str(silence_wav), np.zeros(int(SR * 4.6), dtype=np.float32), SR)
@@ -496,7 +521,7 @@ def main():
         for i, item in enumerate(my_items, 1):
             ts = time.time()
             try:
-                st = process_one(item, runtime, tar_cache, silence_wav, out_root, tmp_dir, data_root)
+                st = process_one(item, runtime, tar_cache, silence_wav, out_root, tmp_dir, data_root, syncnet_gate=syncnet_gate)
                 if st == "skip":
                     skipped += 1
                     continue

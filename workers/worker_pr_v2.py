@@ -508,7 +508,7 @@ def _count_valid_cat(cat_dir: Path) -> int:
     return cnt
 
 
-def process_one(item, pipe: PerformRecastPipeline, tar_cache: TarCache, out_root: Path, tmp_dir: Path, data_root: Path):
+def process_one(item, pipe: PerformRecastPipeline, tar_cache: TarCache, out_root: Path, tmp_dir: Path, data_root: Path, syncnet_gate=None):
     sample_dir = out_root / item["category"] / item["sample_id"]
     meta_path = sample_dir / "meta.json"
     if meta_path.exists():
@@ -587,6 +587,18 @@ def process_one(item, pipe: PerformRecastPipeline, tar_cache: TarCache, out_root
             f"mouth_min={mouth_patch_min:.3f} deg={deg_sharp:.1f} gt={gt_sharp:.1f}"
         )
 
+    # 2a-bis. Inline SyncNet v2 gate for 05_微笑改说话 against driving speaking audio
+    sync_res = None
+    if item["category"] == "05_微笑改说话" and syncnet_gate is not None and drv.get("drv_path"):
+        sync_res = syncnet_gate.score_frames_and_audio(
+            deg_rgb, Path(_resolve_path(drv["drv_path"], data_root)), is_rgb=True, vshift=15
+        )
+        if not sync_res or sync_res["conf"] < 2.0 or abs(sync_res["offset"]) > 3:
+            shutil.rmtree(sample_dir, ignore_errors=True)
+            c_val = sync_res["conf"] if sync_res else -1.0
+            o_val = sync_res["offset"] if sync_res else 99
+            raise RuntimeError(f"SYNCNET_REJECT conf={c_val:.2f} offset={o_val}")
+
     encode_rgb_with_audio(deg_rgb, audio_wav, deg_mp4, crf=18)
 
     # 2b. Write labeled 512x1024 stacked preview into flat all_stacked/ folder
@@ -605,6 +617,10 @@ def process_one(item, pipe: PerformRecastPipeline, tar_cache: TarCache, out_root
     meta["min_face_ratio"] = round(min_face_ratio, 3)
     meta["mouth_patch_min"] = round(mouth_patch_min, 3)
     meta["deg_sharp"] = round(deg_sharp, 1)
+    if sync_res is not None:
+        meta["syncnet_conf"] = sync_res["conf"]
+        meta["syncnet_offset"] = sync_res["offset"]
+        meta["syncnet_dist"] = sync_res["min_dist"]
     meta["gt_mp4"] = str(gt_mp4)
     meta["degraded_mp4"] = str(deg_mp4)
     meta["audio_wav"] = str(audio_wav)
@@ -647,6 +663,19 @@ def main():
     pipe = PerformRecastPipeline(inference_cfg=inf_cfg, crop_cfg=crop_cfg)
     print(f"[pr s{args.shard_id}] pipeline loaded in {time.time() - t0:.1f}s", flush=True)
 
+    syncnet_gate = None
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from syncnet_gate import SyncNetGate, find_syncnet_weight
+        sn_w = find_syncnet_weight(data_root)
+        if sn_w is not None:
+            syncnet_gate = SyncNetGate(sn_w, device="cuda")
+            print(f"[pr s{args.shard_id}] inline SyncNet v2 gate enabled ({sn_w})", flush=True)
+        else:
+            print(f"[pr s{args.shard_id}] WARNING: syncnet_v2.model not found; inline SyncNet gate disabled", flush=True)
+    except Exception as _e:
+        print(f"[pr s{args.shard_id}] WARNING: failed to init inline SyncNet gate: {_e}", flush=True)
+
     tmp_dir = Path(tempfile.mkdtemp(prefix=f"pr_w{args.shard_id}_"))
     tar_cache = TarCache()
     done = skipped = failed = 0
@@ -656,7 +685,7 @@ def main():
         for i, item in enumerate(my_items, 1):
             ts = time.time()
             try:
-                st = process_one(item, pipe, tar_cache, out_root, tmp_dir, data_root)
+                st = process_one(item, pipe, tar_cache, out_root, tmp_dir, data_root, syncnet_gate=syncnet_gate)
                 if st == "skip":
                     skipped += 1
                     continue

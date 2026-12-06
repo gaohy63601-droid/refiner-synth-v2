@@ -46,8 +46,8 @@ def main():
         )
     )
 
-    # Copy plans and expr_drivers directly into DATA_ROOT
-    for sub in ("plans", "expr_drivers"):
+    # Copy plans, expr_drivers, and weights directly into DATA_ROOT
+    for sub in ("plans", "expr_drivers", "weights"):
         src_sub = local_dir / sub
         if src_sub.exists():
             dst_sub = data_root / sub
