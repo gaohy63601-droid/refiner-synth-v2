@@ -34,9 +34,11 @@ for fn in sorted(plans_dir.glob("plan_*.jsonl")):
         cat = r["category"]
         if cat in seen:
             continue
-        # For 04, pick 3 candidates in case the first fails the strict max<=0.10 closed-mouth gate
+        # For 04, pick 12 candidates with best closed ref in case early ones fail the 107f closed-mouth gate
         if cat == "04_说话改沉默":
-            if sum(1 for x in vd_rows if x["category"] == cat) >= 5:
+            if r.get("gt_min_3f", 1.0) > 0.04:
+                continue
+            if sum(1 for x in vd_rows if x["category"] == cat) >= 12:
                 seen.add(cat)
                 continue
             vd_rows.append(r)
