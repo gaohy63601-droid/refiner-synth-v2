@@ -89,16 +89,14 @@ for g in "${GPUS_02[@]}"; do
     done
 done
 
-# 3. Launch 03 (VidDub Seamless silence -> speech)
-TOTAL_03=$(( ${#GPUS_03[@]} * VIDDUB_PER_GPU ))
+# 3. Launch 03 (PerformRecast LANCZOS4 full-face Seamless silence -> speaking, 28 curated clean frontal drivers)
+TOTAL_03=${#GPUS_03[@]}
 sid=0
 if [ -f "$DATA_ROOT/plans/plan_03.jsonl" ]; then
     for g in "${GPUS_03[@]}"; do
-        for ((k=0; k<VIDDUB_PER_GPU; k++)); do
-            tmux new-window -d -t "$TMUX_SESSION" -n "vd03_${sid}" \
-                "$ENV_EXPORT && CUDA_VISIBLE_DEVICES=$g '$PYTHON_GEN' '$REPO_DIR/workers/worker_viddub_v2.py' --plan '$DATA_ROOT/plans/plan_03.jsonl' --data-root '$DATA_ROOT' --out-root '$OUT_ROOT' --shard-id $sid --num-shards $TOTAL_03"
-            sid=$((sid + 1))
-        done
+        tmux new-window -d -t "$TMUX_SESSION" -n "pr03_${sid}" \
+            "$ENV_EXPORT && CUDA_VISIBLE_DEVICES=$g '$PYTHON_GEN' '$REPO_DIR/workers/worker_pr_v2.py' --plan '$DATA_ROOT/plans/plan_03.jsonl' --data-root '$DATA_ROOT' --out-root '$OUT_ROOT' --shard-id $sid --num-shards $TOTAL_03"
+        sid=$((sid + 1))
     done
 fi
 

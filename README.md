@@ -83,7 +83,7 @@ bash scripts/run_cluster.sh
 - 自动检测全部可用 GPU，在 `tmux` 会话 `refiner_synth` 中并行拉起 `01/07`、`02`、`03`、`04`、`05`、`06` 生成 worker + `mesh_v6` worker + 速度监控。
 - **内置在线 SyncNet v2 门控（一步到位，无需二次回筛）**：
   - **GT 侧**：HF 上的 `plan_04.jsonl` 已在上传前用 SyncNet v2（`conf >= 2.0 & |offset| <= 3`）全量筛除低同步 VividHead 样本并用 VidDub strict 补齐；其余说话 GT（`01/02/07`）均来自上游已筛过的 VidDub strict；
-  - **生成侧**：`worker_viddub_v2.py`（`02 / 03`）与 `worker_pr_v2.py`（`05`）启动时自动加载 `$DATA_ROOT/weights/syncnet_v2.model`（仅占约 0.25 GB 显存、0.15s/条），每生成一条立即对照驱动音频计算 SyncNet `conf` 和 `offset`；凡 `conf < 2.0` 或 `|offset| > 3` 立即丢弃并顺延下一条，通过者写入 `meta.json` 的 `syncnet_conf / syncnet_offset / syncnet_dist` 字段。
+  - **生成侧**：`worker_viddub_v2.py`（`02`）与 `worker_pr_v2.py`（`03 / 05`）启动时自动加载 `$DATA_ROOT/weights/syncnet_v2.model`（仅占约 0.25 GB 显存、0.15s/条），每生成一条立即对照驱动音频计算 SyncNet `conf` 和 `offset`；凡 `conf < 2.0` 或 `|offset| > 3` 立即丢弃并顺延下一条，通过者写入 `meta.json` 的 `syncnet_conf / syncnet_offset / syncnet_dist` 字段。
   - 因此集群只需运行一遍 `run_cluster.sh`，产出的即全部为最终通过防糊、闭嘴、SyncNet 与 `mesh_v6` 全部门控的净有效样本，**无需跑完后再单独执行过滤脚本**。
 - 所有 worker 均原子提交 `meta.json`，中断后直接重跑 `bash scripts/run_cluster.sh` 即可无缝续跑，达标后自动停机。
 - 查看实时进度：`tail -f "$OUT_ROOT/speed_per_500.log"` 或 `tmux attach -t refiner_synth`。

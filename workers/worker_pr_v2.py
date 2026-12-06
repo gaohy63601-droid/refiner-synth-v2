@@ -186,6 +186,10 @@ def build_stack_labels(item):
         cn_tag = "表情退化"
         en_tag = drv.get("en_tag", "01_PR_EXPR")
         bot_prefix = f"{en_tag}"
+    elif cat == "03_沉默改说话":
+        short_drv = drv.get("drv_id", "").split("_")[-1]
+        bot_prefix = f"03_PR_SILENT2SPEAK | drv={short_drv}"
+        cn_tag = "沉默改说话"
     elif cat == "05_微笑改说话":
         short_drv = drv.get("drv_id", "").split("_")[-1]
         bot_prefix = f"05_PR_SMILE2SPEAK | drv={short_drv}"
@@ -485,6 +489,7 @@ def measure_face_sharp(src_rgb, deg_rgb, sample_indices=None):
 
 CATEGORY_QUOTAS = {
     "01_表情退化": 5300,
+    "03_沉默改说话": 4500,
     "05_微笑改说话": 4500,
     "06_微笑改沉默": 4500,
     "07_口型时间错位": 3150,
@@ -587,9 +592,9 @@ def process_one(item, pipe: PerformRecastPipeline, tar_cache: TarCache, out_root
             f"mouth_min={mouth_patch_min:.3f} deg={deg_sharp:.1f} gt={gt_sharp:.1f}"
         )
 
-    # 2a-bis. Inline SyncNet v2 gate for 05_微笑改说话 against driving speaking audio (with 1 alternate-driver retry)
+    # 2a-bis. Inline SyncNet v2 gate for 03_沉默改说话 / 05_微笑改说话 against driving speaking audio (with 1 alternate-driver retry)
     sync_res = None
-    if item["category"] == "05_微笑改说话" and syncnet_gate is not None and drv.get("drv_path"):
+    if item["category"] in ("03_沉默改说话", "05_微笑改说话") and syncnet_gate is not None and drv.get("drv_path"):
         sync_res = syncnet_gate.score_frames_and_audio(
             deg_rgb, Path(_resolve_path(drv["drv_path"], data_root)), is_rgb=True, vshift=15
         )
@@ -672,7 +677,7 @@ def main():
     alt_05_drvs = []
     seen_05 = set()
     for it in all_items:
-        if it.get("category") == "05_微笑改说话":
+        if it.get("category") in ("03_沉默改说话", "05_微笑改说话"):
             dp = it.get("driving", {}).get("drv_path")
             if dp and dp not in seen_05:
                 seen_05.add(dp)
