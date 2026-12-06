@@ -6,14 +6,14 @@
 
 | 类别 | 净有效目标 | 生成引擎 | 数据源 | 关键门控 / 分布 | 状态 |
 | :--- | ---: | :--- | :--- | :--- | :--- |
-| `01_表情退化` | 5,300 | PerformRecast (`mode=1`) | VidDub 严格档 | 181 个视觉精选强驱动；6 帧防糊 `sharp_ratio >= 0.48 & min_face >= 0.40 & mouth_patch_min >= 0.30 & deg_sharp >= 35.0` | **已上传 HF，可一键跑** |
-| `02_说话改说不同的话` | 7,358 | VidDub 2-step (`contour`) | VidDub 严格档 | 16kHz 异人真实语音驱动 | **已上传 HF，可一键跑** |
-| `03_沉默改说话` | 4,500 | VidDub 2-step (`contour`) | Seamless Interaction (`VAD=0`, Config 3a) | 已切好 512x512 107f 成品 GT，无需再切 | **已上传 HF，可一键跑** |
-| `04_说话改沉默` | 5,270 | VidDub 2-step (`box` + 3帧闭嘴补丁) | VividHead + VidDub 严格档（已预检） | **硬门控 `inner/outer max <= 0.10 & med <= 0.07`**（严禁放宽）；不得使用 VidDub 标准档 | **已上传 HF，可一键跑** |
-| `05_微笑改说话` | 4,500 | PerformRecast (`mode=1`, `INTER_LANCZOS4`) | Seamless Interaction (`VAD=0`, `val_p75>=0.42`) | 28 个视觉精选纯正脸无手遮挡说话驱动；与 06 严格互斥；6 帧防糊 `sharp_ratio >= 0.48 & min_face >= 0.40` | **已上传 HF，可一键跑** |
-| `06_微笑改沉默` | 4,500 | PerformRecast (`mode=1`, `drv_calm_00680`) | Seamless Interaction（与 05 互斥） | 107f 整段，禁止 VAD 切片；6 帧防糊 `sharp_ratio >= 0.48 & min_face >= 0.40 & deg_sharp >= 2.0` | **已上传 HF，可一键跑** |
-| `07_口型时间错位` | 3,150 | PerformRecast (3D 17pt 嘴部偏移) | VidDub 严格档 | 偏移分布锁定：`±4-5f (20%) / ±6-12f (40%) / ±13-15f (40%)`；防糊门控同 01 | **已上传 HF，可一键跑** |
-| **合计（全 7 类）** | **34,578** | — | — | 全部输入打包于 `ghyggg/refiner-synth-v2-inputs`（Public，约 123 GB） | **全量就绪** |
+| `01_表情退化` | 5,300 | PerformRecast (`mode=1`, `INTER_LANCZOS4`) | VidDub 严格档 | 180 个视觉精选无遮挡强驱动；6 帧防糊 `sharp_ratio >= 0.48 & min_face >= 0.40 & mouth_patch_min >= 0.20 & deg_sharp >= 12.0` | **已上传 HF，可一键跑** |
+| `02_说话改说不同的话` | 7,358 | VidDub 2-step (`contour`) | VidDub 严格档 | 16kHz 异人真实语音驱动 + inline SyncNet v2（`conf >= 2.0 & \|offset\| <= 3`） | **已上传 HF，可一键跑** |
+| `03_沉默改说话` | 4,500 | PerformRecast (`mode=1`, `INTER_LANCZOS4`) | Seamless Interaction (`VAD=0`, Config 3a) | 28 个视觉精选正面说话驱动 + 防糊 + inline SyncNet v2（`conf >= 2.0 & \|offset\| <= 3`，含 1 次备选驱动重试） | **已上传 HF，可一键跑** |
+| `04_说话改沉默` | 5,270 | VidDub 2-step (`box` + 3帧闭嘴补丁) | SyncNet 筛后 VividHead + VidDub 严格档（共 20,034 候选） | **硬门控 `inner/outer max <= 0.10 & med <= 0.07`**（严禁放宽）；不得使用 VidDub 标准档 | **已上传 HF，可一键跑** |
+| `05_微笑改说话` | 4,500 | PerformRecast (`mode=1`, `INTER_LANCZOS4`) | Seamless Interaction (`VAD=0`, `val_p75>=0.42`) | 28 个视觉精选正面说话驱动；与 06 严格互斥；防糊 + inline SyncNet v2（含 1 次备选驱动重试） | **已上传 HF，可一键跑** |
+| `06_微笑改沉默` | 4,500 | PerformRecast (`mode=1`, `INTER_LANCZOS4`, `drv_calm_00680`) | Seamless Interaction（与 05 互斥） | 107f 整段，禁止 VAD 切片；6 帧防糊 `sharp_ratio >= 0.48 & min_face >= 0.40 & deg_sharp >= 2.0` | **已上传 HF，可一键跑** |
+| `07_口型时间错位` | 3,150 | PerformRecast (3D 17pt 嘴部偏移, `INTER_LANCZOS4`) | VidDub 严格档 | 偏移分布锁定：`±4-5f (20%) / ±6-12f (40%) / ±13-15f (40%)`（均匀打乱）；防糊门控同 01 | **已上传 HF，可一键跑** |
+| **合计（全 7 类）** | **34,578** | — | — | 全部输入打包于 `ghyggg/refiner-synth-v2-inputs`（Public，54 文件，约 124.3 GB）；`mesh_v6` 为无 SMIRK 纯 MediaPipe + DWPose 闭嘴保护 + `\|yaw\| > 40°` 全程大侧脸拦截 | **全量就绪** |
 
 ---
 
