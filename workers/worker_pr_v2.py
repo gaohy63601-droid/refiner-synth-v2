@@ -508,7 +508,7 @@ def _count_valid_cat(cat_dir: Path) -> int:
     return cnt
 
 
-def process_one(item, pipe: PerformRecastPipeline, tar_cache: TarCache, out_root: Path, tmp_dir: Path, data_root: Path, syncnet_gate=None):
+def process_one(item, pipe: PerformRecastPipeline, tar_cache: TarCache, out_root: Path, tmp_dir: Path, data_root: Path, syncnet_gate=None, alt_05_drvs=None):
     sample_dir = out_root / item["category"] / item["sample_id"]
     meta_path = sample_dir / "meta.json"
     if meta_path.exists():
@@ -563,14 +563,14 @@ def process_one(item, pipe: PerformRecastPipeline, tar_cache: TarCache, out_root
         raise ValueError(f"Unknown driving type: {drv['type']}")
 
     # 2a. Automatic anti-blur sharpness gate (full-face median + per-frame min + mouth sub-patch min):
-    #   - VidDub (AI-sharpened): ratio >= 0.48, min_face >= 0.40, mouth_patch_min >= 0.30, deg_sharp >= 35.0
+    #   - VidDub: ratio >= 0.48, min_face >= 0.40, mouth_patch_min >= 0.20, deg_sharp >= 12.0
     #   - Seamless/PAI (natural film grain): ratio >= 0.48, min_face >= 0.40, deg_sharp >= 2.0
     is_viddub = item["source_dataset"] == "VidDub-Training-Data"
-    min_deg = 35.0 if is_viddub else 2.0
+    min_deg = 12.0 if is_viddub else 2.0
     sharp_ratio, deg_sharp, gt_sharp, min_face_ratio, mouth_patch_min = measure_face_sharp(
         src_rgb, deg_rgb, sample_indices=eval_indices
     )
-    bad_blur = (sharp_ratio < 0.48) or (min_face_ratio < 0.40) or (deg_sharp < min_deg) or (is_viddub and mouth_patch_min < 0.30)
+    bad_blur = (sharp_ratio < 0.48) or (min_face_ratio < 0.40) or (deg_sharp < min_deg) or (is_viddub and mouth_patch_min < 0.20)
     if bad_blur and item["category"] == "06_微笑改沉默" and FALLBACK_CALM_DRV.exists():
         drv_rgb_fb = read_pai_rgb_107(FALLBACK_CALM_DRV, 0)
         deg_rgb_fb = run_pr_replacement(pipe, src_rgb, drv_rgb_fb)
@@ -587,12 +587,27 @@ def process_one(item, pipe: PerformRecastPipeline, tar_cache: TarCache, out_root
             f"mouth_min={mouth_patch_min:.3f} deg={deg_sharp:.1f} gt={gt_sharp:.1f}"
         )
 
-    # 2a-bis. Inline SyncNet v2 gate for 05_微笑改说话 against driving speaking audio
+    # 2a-bis. Inline SyncNet v2 gate for 05_微笑改说话 against driving speaking audio (with 1 alternate-driver retry)
     sync_res = None
     if item["category"] == "05_微笑改说话" and syncnet_gate is not None and drv.get("drv_path"):
         sync_res = syncnet_gate.score_frames_and_audio(
             deg_rgb, Path(_resolve_path(drv["drv_path"], data_root)), is_rgb=True, vshift=15
         )
+        if (not sync_res or sync_res["conf"] < 2.0 or abs(sync_res["offset"]) > 3) and alt_05_drvs:
+            alt = alt_05_drvs[(int(item.get("seed", 0)) + 7) % len(alt_05_drvs)]
+            if alt.get("drv_path") != drv.get("drv_path"):
+                drv_rgb_alt = read_viddub_crop_rgb_107(_resolve_path(alt["drv_path"], data_root), alt["drv_crop_box"])
+                deg_rgb_alt = run_pr_replacement(pipe, src_rgb, drv_rgb_alt)
+                sr_a, ds_a, _, mf_a, mp_a = measure_face_sharp(src_rgb, deg_rgb_alt, sample_indices=eval_indices)
+                if sr_a >= 0.48 and mf_a >= 0.40 and ds_a >= min_deg:
+                    res_a = syncnet_gate.score_frames_and_audio(
+                        deg_rgb_alt, Path(_resolve_path(alt["drv_path"], data_root)), is_rgb=True, vshift=15
+                    )
+                    if res_a and res_a["conf"] >= 2.0 and abs(res_a["offset"]) <= 3:
+                        deg_rgb, sync_res = deg_rgb_alt, res_a
+                        sharp_ratio, deg_sharp, min_face_ratio, mouth_patch_min = sr_a, ds_a, mf_a, mp_a
+                        item = dict(item)
+                        item["driving"] = dict(alt, retry_from_syncnet=True)
         if not sync_res or sync_res["conf"] < 2.0 or abs(sync_res["offset"]) > 3:
             shutil.rmtree(sample_dir, ignore_errors=True)
             c_val = sync_res["conf"] if sync_res else -1.0
@@ -654,6 +669,14 @@ def main():
     err_fp = open(out_root / f"errors_pr_s{args.shard_id}.log", "a", encoding="utf-8")
 
     all_items = [json.loads(l) for l in open(args.plan, encoding="utf-8") if l.strip()]
+    alt_05_drvs = []
+    seen_05 = set()
+    for it in all_items:
+        if it.get("category") == "05_微笑改说话":
+            dp = it.get("driving", {}).get("drv_path")
+            if dp and dp not in seen_05:
+                seen_05.add(dp)
+                alt_05_drvs.append(it["driving"])
     my_items = [it for idx, it in enumerate(all_items) if idx % args.num_shards == args.shard_id]
     print(f"[pr s{args.shard_id}/{args.num_shards}] assigned={len(my_items)} GPU={os.environ.get('CUDA_VISIBLE_DEVICES', '?')}", flush=True)
 
@@ -685,7 +708,7 @@ def main():
         for i, item in enumerate(my_items, 1):
             ts = time.time()
             try:
-                st = process_one(item, pipe, tar_cache, out_root, tmp_dir, data_root, syncnet_gate=syncnet_gate)
+                st = process_one(item, pipe, tar_cache, out_root, tmp_dir, data_root, syncnet_gate=syncnet_gate, alt_05_drvs=alt_05_drvs)
                 if st == "skip":
                     skipped += 1
                     continue

@@ -334,7 +334,7 @@ def _count_valid_cat(cat_dir: Path) -> int:
     return cnt
 
 
-def process_one(item, runtime, tar_cache: TarCache, silence_wav: Path, out_root: Path, tmp_dir: Path, data_root: Path, syncnet_gate=None):
+def process_one(item, runtime, tar_cache: TarCache, silence_wav: Path, out_root: Path, tmp_dir: Path, data_root: Path, syncnet_gate=None, alt_03_drvs=None):
     sample_dir = out_root / item["category"] / item["sample_id"]
     meta_path = sample_dir / "meta.json"
     if meta_path.exists():
@@ -411,6 +411,26 @@ def process_one(item, runtime, tar_cache: TarCache, silence_wav: Path, out_root:
             raise RuntimeError(f"SILENCE_NOT_CLOSED inner_outer_med={lip_med:.3f} max={lip_max:.3f}")
     elif item["category"] in ("02_说话改说不同的话", "03_沉默改说话") and syncnet_gate is not None:
         sync_res = syncnet_gate.score_frames_and_audio(ed_frames, drv_wav, is_rgb=False, vshift=15)
+        if (not sync_res or sync_res["conf"] < 2.0 or abs(sync_res["offset"]) > 3) and item["category"] == "03_沉默改说话" and alt_03_drvs:
+            alt = alt_03_drvs[(int(item.get("seed", 0)) + 13) % len(alt_03_drvs)]
+            if alt.get("drv_path") != drv.get("drv_path"):
+                extract_wav_16k(_resolve_path(alt["drv_path"], data_root), tmp_drv_wav, dur_sec=4.60)
+                viddub_infer.infer_file(
+                    runtime,
+                    video=str(tmp_in_mp4),
+                    audio=str(tmp_drv_wav),
+                    output=str(tmp_ed_mp4),
+                    seed=int(item["seed"]) + 100000,
+                    mode="windowed",
+                    composite_mask=alt.get("composite_mask", drv["composite_mask"]),
+                    harmonize=True,
+                )
+                ed_alt = read_bgr_107(tmp_ed_mp4)
+                res_a = syncnet_gate.score_frames_and_audio(ed_alt, tmp_drv_wav, is_rgb=False, vshift=15)
+                if res_a and res_a["conf"] >= 2.0 and abs(res_a["offset"]) <= 3:
+                    ed_frames, sync_res = ed_alt, res_a
+                    item = dict(item)
+                    item["driving"] = dict(alt, retry_from_syncnet=True)
         if not sync_res or sync_res["conf"] < 2.0 or abs(sync_res["offset"]) > 3:
             shutil.rmtree(sample_dir, ignore_errors=True)
             c_val = sync_res["conf"] if sync_res else -1.0
@@ -468,6 +488,16 @@ def main():
     err_fp = open(out_root / f"errors_viddub_s{args.shard_id}.log", "a", encoding="utf-8")
 
     all_items = [json.loads(l) for l in open(args.plan, encoding="utf-8") if l.strip()]
+    alt_03_drvs = []
+    seen_03 = set()
+    for it in all_items:
+        if it.get("category") == "03_沉默改说话":
+            dp = it.get("driving", {}).get("drv_path")
+            if dp and dp not in seen_03:
+                seen_03.add(dp)
+                alt_03_drvs.append(it["driving"])
+                if len(alt_03_drvs) >= 200:
+                    break
     my_items = [it for idx, it in enumerate(all_items) if idx % args.num_shards == args.shard_id]
     print(f"[viddub s{args.shard_id}/{args.num_shards}] assigned={len(my_items)} GPU={os.environ.get('CUDA_VISIBLE_DEVICES', '?')}", flush=True)
 
@@ -521,7 +551,7 @@ def main():
         for i, item in enumerate(my_items, 1):
             ts = time.time()
             try:
-                st = process_one(item, runtime, tar_cache, silence_wav, out_root, tmp_dir, data_root, syncnet_gate=syncnet_gate)
+                st = process_one(item, runtime, tar_cache, silence_wav, out_root, tmp_dir, data_root, syncnet_gate=syncnet_gate, alt_03_drvs=alt_03_drvs)
                 if st == "skip":
                     skipped += 1
                     continue
